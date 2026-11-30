@@ -61,11 +61,11 @@ public sealed class MenuPermissionsWithLimitedOwnerTests(PostgresFixture postgre
     {
         await using var owner = await _db.OpenOwnerAsync();
 
-        Assert.Equal(16, await DbTestSupport.CountAsync(owner, "permissions"));
-        Assert.Equal(128, await DbTestSupport.CountAsync(owner, "role_permissions"));
+        Assert.Equal(25, await DbTestSupport.CountAsync(owner, "permissions"));
+        Assert.Equal(200, await DbTestSupport.CountAsync(owner, "role_permissions"));
         Assert.Equal(1, await DbTestSupport.CountAsync(owner, "permission_state"));
-        Assert.Equal(13, await DbTestSupport.CountAsync(owner, "menu_pages"));
-        Assert.Equal(13, await DbTestSupport.CountAsync(owner, "menu_items"));
+        Assert.Equal(14, await DbTestSupport.CountAsync(owner, "menu_pages"));
+        Assert.Equal(14, await DbTestSupport.CountAsync(owner, "menu_items"));
         Assert.Equal(0, await DbTestSupport.CountAsync(owner, "menu_pages WHERE NOT default_item_created"));
     }
 
@@ -79,8 +79,8 @@ public sealed class MenuPermissionsWithLimitedOwnerTests(PostgresFixture postgre
         await _db.MigrateAsync();
 
         Assert.Equal(version, await owner.ExecuteScalarAsync<long>("SELECT version FROM permission_state"));
-        Assert.Equal(128, await DbTestSupport.CountAsync(owner, "role_permissions"));
-        Assert.Equal(13, await DbTestSupport.CountAsync(owner, "menu_items"));
+        Assert.Equal(200, await DbTestSupport.CountAsync(owner, "role_permissions"));
+        Assert.Equal(14, await DbTestSupport.CountAsync(owner, "menu_items"));
     }
 
     [Fact]
@@ -88,8 +88,8 @@ public sealed class MenuPermissionsWithLimitedOwnerTests(PostgresFixture postgre
     {
         await using var anonymous = await _db.OpenAppAsync();
 
-        Assert.Equal(128, (await anonymous.QueryAsync("SELECT * FROM permission_snapshot()")).Count());
-        Assert.Equal(13, (await anonymous.QueryAsync("SELECT * FROM menu_snapshot()")).Count());
+        Assert.Equal(200, (await anonymous.QueryAsync("SELECT * FROM permission_snapshot()")).Count());
+        Assert.Equal(14, (await anonymous.QueryAsync("SELECT * FROM menu_snapshot()")).Count());
     }
 
     [Fact]

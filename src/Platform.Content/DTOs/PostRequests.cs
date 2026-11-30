@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Platform.Content.Data;
 using Platform.Content.Enums;
+using Platform.Content.Features.Posts;
 using Platform.Helpers.Validation;
 
 namespace Platform.Content.DTOs;
@@ -146,9 +147,15 @@ public sealed record PostListQuery(
             errors.Add("pageSize", $"Page size must be between 1 and {MaxPageSize}.");
         }
 
-        if (Type is not null && !DbEnum<ContentType>.TryParse(Type, out _))
+        // email_template is a kind of the list only: email templates are not posts.
+        if (Type is not null && Type != ContentListKinds.EmailTemplate && !DbEnum<ContentType>.TryParse(Type, out _))
         {
-            errors.Add("type", $"Type must be one of: {string.Join(", ", DbEnum<ContentType>.All)}.");
+            errors.Add("type", $"Type must be one of: {string.Join(", ", DbEnum<ContentType>.All)}, {ContentListKinds.EmailTemplate}.");
+        }
+
+        if (Page >= 1 && PageSize is >= 1 and <= MaxPageSize && (long)Page * PageSize > ContentListKinds.MaxRows)
+        {
+            errors.Add("page", "That page is too far down the list. Narrow it with the filters.");
         }
 
         if (Status is not null && !DbEnum<ContentStatus>.TryParse(Status, out _))

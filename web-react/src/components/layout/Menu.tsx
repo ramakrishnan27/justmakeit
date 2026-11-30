@@ -5,7 +5,7 @@ import { isCurrentPath, type MenuItem } from '@/navigation/menu';
 function MenuLink({ item, current, onNavigate }: { item: MenuItem; current: boolean; onNavigate?: () => void }) {
   return (
     <Link className="nav-link" to={item.path} aria-current={current ? 'page' : undefined} onClick={onNavigate}>
-      <Icon name={item.icon} />
+      <Icon name={item.icon} filled />
       <span>{item.label}</span>
     </Link>
   );

@@ -1,11 +1,12 @@
-import { useMemo } from 'react';
-import { useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { useCallback, useMemo } from 'react';
+import { useParams, useSearchParams } from 'react-router-dom';
 import type { Post } from '@/api/content';
 import { ErrorNotice, Loading } from '@/components/ui/Notice';
 import { useWorkspaces } from '@/features/workspaces/useWorkspaces';
 import { isContentType } from '@/lib/content';
 import { messageForContentLoadError } from '@/lib/messages';
 import { workspaceWords } from '@/lib/roles';
+import { useHandOver } from '@/lib/uiHooks';
 import { useMember } from '@/session/SessionContext';
 import { PostEditor } from './PostEditor';
 import { useContentMeta } from './hooks';
@@ -20,11 +21,16 @@ import { usePostSource } from './usePostSource';
 export default function PostEditorPage({ mode }: { mode: 'new' | 'edit' }) {
   const { organization } = useMember();
   const { id } = useParams();
-  const location = useLocation();
   const [search] = useSearchParams();
-  const seed = (location.state as { post?: Post } | null)?.post ?? null;
+  const [handed, forget] = useHandOver<{ post?: Post; notice?: string }>();
+  const seed = handed?.post ?? null;
 
   const source = usePostSource(mode === 'edit' ? id : undefined, seed);
+  const { reload: readAgain } = source;
+  const reload = useCallback(() => {
+    forget();
+    readAgain();
+  }, [forget, readAgain]);
   const { state: meta, reload: reloadMeta } = useContentMeta();
   const { state: workspaceState, reload: reloadWorkspaces } = useWorkspaces();
 
@@ -43,7 +49,7 @@ export default function PostEditorPage({ mode }: { mode: 'new' | 'edit' }) {
   if (mode === 'edit' && source.state.status === 'error') {
     return (
       <ErrorNotice message={messageForContentLoadError(source.state.error, 'The post')}>
-        <button className="button" type="button" onClick={source.reload}>
+        <button className="button" type="button" onClick={reload}>
           Try again
         </button>
       </ErrorNotice>
@@ -87,7 +93,8 @@ export default function PostEditorPage({ mode }: { mode: 'new' | 'edit' }) {
       workspaces={workspaces}
       workspaceWord={workspaceWords(organization.businessModel).one}
       accountName={organization.name}
-      onReload={source.reload}
+      initialNotice={handed?.post && handed.post.id !== post?.id ? null : (handed?.notice ?? null)}
+      onReload={reload}
     />
   );
 }

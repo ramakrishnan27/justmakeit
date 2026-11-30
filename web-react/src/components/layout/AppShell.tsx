@@ -98,7 +98,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {kind === 'member' ? (
             <nav aria-label="Account" className="nav-account">
               <NavLink className="nav-link" to="/account" end onClick={() => closeDrawer()}>
-                <Icon name="settings" />
+                <Icon name="settings" filled />
                 <span>Account</span>
               </NavLink>
             </nav>

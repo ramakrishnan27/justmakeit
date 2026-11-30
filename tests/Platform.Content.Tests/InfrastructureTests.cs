@@ -282,7 +282,7 @@ public sealed class InfrastructureTests
             .Where(method => method.GetCustomAttributes().OfType<HttpMethodAttribute>().Any());
 
     [Fact]
-    public void ThereAreFiveControllers_SoANewOneIsNoticedHere() => Assert.Equal(5, Controllers.Length);
+    public void ThereAreSixControllers_SoANewOneIsNoticedHere() => Assert.Equal(6, Controllers.Length);
 
     [Fact]
     public void EveryEndpoint_NamesAPermissionThatExists_SoNothingIsLeftToTheFallbackPolicyByAccident()
@@ -339,6 +339,8 @@ public sealed class InfrastructureTests
             {
                 "DELETE v1/content/posts/{id:guid}",
                 "DELETE v1/content/templates/{id:guid}",
+                "GET v1/content/calendar",
+                "PUT v1/content/calendar/posts/{id:guid}/planned-date",
                 "GET v1/content/capabilities",
                 "GET v1/content/hashtags/suggestions",
                 "GET v1/content/platform-rules",

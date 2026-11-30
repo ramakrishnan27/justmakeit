@@ -1,5 +1,6 @@
 using Platform.Auth.Services;
 using Platform.Helpers.Constants;
+using Platform.Infrastructure.Data;
 
 namespace Platform.Auth.Tests;
 
@@ -141,6 +142,65 @@ public sealed class RolePermissionsTests
         Assert.Equal(expected, OrganizationRole.ContentWriter.GrantedByDefault(model, PermissionKeys.MediaLibraryDelete));
 
     [Fact]
+    public void OnlyAnOrganizationAdmin_AndAnIndividualCreator_ManageEmailHosting()
+    {
+        foreach (var model in Enum.GetValues<BusinessModel>())
+        {
+            foreach (var role in model.AllowedRoles())
+            {
+                var expected = role == OrganizationRole.OrganizationAdmin
+                    || (model == BusinessModel.Creator && role == OrganizationRole.ContentWriter);
+                Assert.Equal(expected, role.GrantedByDefault(model, PermissionKeys.EmailHostingManage));
+            }
+        }
+    }
+
+    [Fact]
+    public void EveryRoleSeesEmailTemplates_AndEveryRoleButTheClientManagerWritesThem()
+    {
+        foreach (var model in Enum.GetValues<BusinessModel>())
+        {
+            foreach (var role in model.AllowedRoles())
+            {
+                Assert.True(role.GrantedByDefault(model, PermissionKeys.EmailTemplatesView));
+                Assert.Equal(role != OrganizationRole.ClientManager, role.GrantedByDefault(model, PermissionKeys.EmailTemplatesManage));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(PermissionKeys.CampaignsView, "organizationadmin,clientmanager,marketingmanager,contentwriter")]
+    [InlineData(PermissionKeys.CampaignsCreate, "organizationadmin,marketingmanager,contentwriter")]
+    [InlineData(PermissionKeys.CampaignsSchedule, "organizationadmin,marketingmanager")]
+    [InlineData(PermissionKeys.ContactsView, "organizationadmin,clientmanager,marketingmanager")]
+    [InlineData(PermissionKeys.ContactsManage, "organizationadmin,marketingmanager")]
+    public void CampaignsAndContacts_BelongToCompaniesAndAgencies_NeverToACreator(string key, string holders)
+    {
+        var expected = holders.Split(',');
+        foreach (var model in Enum.GetValues<BusinessModel>())
+        {
+            foreach (var role in model.AllowedRoles())
+            {
+                var held = model != BusinessModel.Creator && expected.Contains(role.ToDb());
+                Assert.Equal(held, role.GrantedByDefault(model, key));
+            }
+        }
+    }
+
+    [Fact]
+    public void OnlyAnOrganizationAdminDeletesWorkspaces_SoNoCreatorDoes()
+    {
+        foreach (var model in Enum.GetValues<BusinessModel>())
+        {
+            foreach (var role in model.AllowedRoles())
+            {
+                Assert.Equal(role == OrganizationRole.OrganizationAdmin, role.GrantedByDefault(model, PermissionKeys.WorkspacesDelete));
+                Assert.False(model == BusinessModel.Creator && role.GrantedByDefault(model, PermissionKeys.WorkspacesDelete));
+            }
+        }
+    }
+
+    [Fact]
     public void TheModelAwareDefault_DiffersFromTheRoleOnlyOneInExactlyTheCreatorsContentWritersSlots()
     {
         var differences = new List<string>();
@@ -158,8 +218,15 @@ public sealed class RolePermissionsTests
             }
         }
 
-        // Where a creator works alone, the content writer also publishes and also takes files out of the Media Library.
-        Assert.Equal(["Creator/ContentWriter contentstudio.publish", "Creator/ContentWriter medialibrary.delete"], differences);
+        // Where a creator works alone, the content writer also publishes, takes files out of the Media Library and sets up email, and
+        // has no campaigns, which are for companies and agencies.
+        Assert.Equal(
+            [
+                "Creator/ContentWriter contentstudio.publish", "Creator/ContentWriter medialibrary.delete",
+                "Creator/ContentWriter emailhosting.manage", "Creator/ContentWriter campaigns.view",
+                "Creator/ContentWriter campaigns.create"
+            ],
+            differences);
     }
 
     [Fact]

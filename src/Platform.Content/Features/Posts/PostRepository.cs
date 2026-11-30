@@ -82,7 +82,8 @@ public sealed partial class PostRepository(IDbConnectionFactory connections) : I
     /// <summary>The WHERE of the list and of its counts. Values are always parameters; only fixed text is put into the SQL.</summary>
     private static (string Where, DynamicParameters Parameters) BuildWhere(Guid agencyId, PostFilter filter, bool includeType)
     {
-        var conditions = new List<string> { "p.agency_id = @agencyId" };
+        // The posts of a deleted workspace are left out, with and without a workspace filter.
+        var conditions = new List<string> { "p.agency_id = @agencyId", WorkspaceSql.IsLive("p.workspace_id") };
         var parameters = new DynamicParameters();
         parameters.Add("agencyId", agencyId);
 
@@ -164,7 +165,8 @@ public sealed partial class PostRepository(IDbConnectionFactory connections) : I
     {
         using var grid = await connection.QueryMultipleAsync(new CommandDefinition(
             $"""
-            SELECT {ContentColumns.Post} FROM content_posts WHERE id = @postId AND agency_id = @agencyId;
+            SELECT {ContentColumns.Post} FROM content_posts
+                WHERE id = @postId AND agency_id = @agencyId AND {WorkspaceSql.IsLive("content_posts.workspace_id")};
             SELECT id, agency_id, post_id, hashtag, display_order FROM content_hashtags
                 WHERE post_id = @postId AND agency_id = @agencyId ORDER BY display_order, id;
             SELECT t.id, t.agency_id, t.workspace_id, t.name, t.color, t.created_at
@@ -215,7 +217,7 @@ public sealed partial class PostRepository(IDbConnectionFactory connections) : I
     {
         await using var connection = await connections.OpenAsync(agencyId, userId, cancellationToken);
         return await connection.ExecuteScalarAsync<bool>(new CommandDefinition(
-            "SELECT EXISTS (SELECT 1 FROM content_posts WHERE id = @postId AND agency_id = @agencyId)",
+            $"SELECT EXISTS (SELECT 1 FROM content_posts WHERE id = @postId AND agency_id = @agencyId AND {WorkspaceSql.IsLive("content_posts.workspace_id")})",
             new { postId, agencyId },
             cancellationToken: cancellationToken));
     }

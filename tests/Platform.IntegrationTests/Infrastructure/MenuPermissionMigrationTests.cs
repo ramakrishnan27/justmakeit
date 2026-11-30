@@ -138,7 +138,7 @@ public sealed class MenuPermissionMigrationTests(PostgresFixture postgres) : IAs
             .ToList();
 
         Assert.Equal(8, slots.Count);
-        Assert.Equal(slots.Count * PermissionKeys.All.Count, rows.Count); // 8 slots by 16 keys = 128
+        Assert.Equal(slots.Count * PermissionKeys.All.Count, rows.Count); // 8 slots by 25 keys = 200
         foreach (var (model, role) in slots)
         {
             foreach (var key in PermissionKeys.All)
@@ -182,10 +182,11 @@ public sealed class MenuPermissionMigrationTests(PostgresFixture postgres) : IAs
                 "member/content-studio /content-studio [contentstudio.view] Content Studio edit 11 visible=True locked=False",
                 "member/media-library /media-library [medialibrary.view] Media Library image 12 visible=True locked=False",
                 "member/ai-studio /ai-studio [aistudio.view] AI Studio sparkles 13 visible=True locked=False",
-                "member/calendar /calendar [calendar.view] Calendar calendar 14 visible=True locked=False",
-                "member/workspaces /workspaces [workspaces.view] Workspaces folder 20 visible=True locked=False",
-                "member/platforms /platforms [platforms.view] Platform list 25 visible=True locked=False",
-                "member/team /team [members.manage] Team users 30 visible=True locked=False"
+                "member/campaigns /campaigns [campaigns.view] Campaign mail 14 visible=True locked=False",
+                "member/calendar /calendar [calendar.view] Calendar calendar 15 visible=True locked=False",
+                "member/workspaces /workspaces [workspaces.view] Workspaces folder 21 visible=True locked=False",
+                "member/platforms /platforms [platforms.view] Platform list 26 visible=True locked=False",
+                "member/team /team [members.manage] Team users 31 visible=True locked=False"
             ],
             items.Select(i =>
                 $"{i.Menu}/{i.Page} {i.Path} [{i.Permission}] {i.Label} {i.Icon} {i.Sort} visible={i.Visible} locked={i.Locked}"));
@@ -245,10 +246,10 @@ public sealed class MenuPermissionMigrationTests(PostgresFixture postgres) : IAs
         }
 
         await using var signedIn = await _db.OpenAppAsync(null, Guid.NewGuid());
-        Assert.Equal(16, await DbTestSupport.CountAsync(signedIn, "permissions"));
-        Assert.Equal(128, await DbTestSupport.CountAsync(signedIn, "role_permissions"));
-        Assert.Equal(13, await DbTestSupport.CountAsync(signedIn, "menu_pages"));
-        Assert.Equal(13, await DbTestSupport.CountAsync(signedIn, "menu_items"));
+        Assert.Equal(25, await DbTestSupport.CountAsync(signedIn, "permissions"));
+        Assert.Equal(200, await DbTestSupport.CountAsync(signedIn, "role_permissions"));
+        Assert.Equal(14, await DbTestSupport.CountAsync(signedIn, "menu_pages"));
+        Assert.Equal(14, await DbTestSupport.CountAsync(signedIn, "menu_items"));
     }
 
     [Fact]
@@ -475,7 +476,7 @@ public sealed class MenuPermissionMigrationTests(PostgresFixture postgres) : IAs
         Assert.Equal(("Start", "menu"), await owner.QuerySingleAsync<(string, string)>(
             "SELECT label, icon FROM menu_items WHERE menu_key = 'member' AND page_key = 'dashboard'"));
         Assert.Equal(versionAfterEdits, await VersionAsync());
-        Assert.Equal(128, await DbTestSupport.CountAsync(owner, "role_permissions"));
+        Assert.Equal(200, await DbTestSupport.CountAsync(owner, "role_permissions"));
     }
 
     [Fact]
@@ -567,7 +568,7 @@ public sealed class MenuPermissionMigrationTests(PostgresFixture postgres) : IAs
         // Nothing was written.
         Assert.Equal(grantedBefore, await DbTestSupport.CountAsync(owner, "role_permissions WHERE is_granted"));
         Assert.Equal(versionBefore, await VersionAsync());
-        Assert.Equal(13, await DbTestSupport.CountAsync(owner, "menu_items"));
+        Assert.Equal(14, await DbTestSupport.CountAsync(owner, "menu_items"));
     }
 
     [Fact]
@@ -581,12 +582,12 @@ public sealed class MenuPermissionMigrationTests(PostgresFixture postgres) : IAs
         var menu = (await anonymous.QueryAsync<(string MenuKey, string PageKey, string Path, string Label, int SortOrder)>(
             "SELECT menu_key, page_key, path, label, sort_order FROM menu_snapshot()")).ToList();
 
-        Assert.Equal(128, grants.Count);
+        Assert.Equal(200, grants.Count);
         Assert.All(grants, g => Assert.Equal(version, g.Version));
         Assert.Equal(
             [
                 "/admin", "/admin/users", "/admin/channels", "/admin/menus", "/admin/permissions",
-                "/dashboard", "/content-studio", "/media-library", "/ai-studio", "/calendar", "/workspaces", "/platforms", "/team"
+                "/dashboard", "/content-studio", "/media-library", "/ai-studio", "/campaigns", "/calendar", "/workspaces", "/platforms", "/team"
             ],
             menu.Select(m => m.Path));
     }

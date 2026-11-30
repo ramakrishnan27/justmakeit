@@ -3,6 +3,7 @@
 
 import {
   CONTENT_TYPES,
+  EMAIL_LIST_TYPE,
   type ContentStatus,
   type ContentType,
   type PostListItem,
@@ -41,6 +42,9 @@ export function statusTone(status: string): BadgeTone {
 
 /** "Social Post" for social_post. Unknown values are shown as given. */
 export function contentTypeLabel(type: string): string {
+  if (type === EMAIL_LIST_TYPE) {
+    return 'Email Template';
+  }
   return CONTENT_TYPES.find((entry) => entry.value === type)?.label ?? type;
 }
 

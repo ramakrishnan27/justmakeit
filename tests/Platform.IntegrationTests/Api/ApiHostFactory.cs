@@ -36,7 +36,9 @@ public sealed class ApiHostFactory(
         ["Cors:WebOrigin"] = "",
         // The content publishing worker looks across organizations on a timer; a test host starts without it, and a test of
         // publishing switches it on (and the fake publisher) for itself.
-        ["Content:Publishing:WorkerEnabled"] = "false"
+        ["Content:Publishing:WorkerEnabled"] = "false",
+        // The campaign sender looks across organizations too, and would send mail: off, unless a test turns it on.
+        ["Email:Campaigns:WorkerEnabled"] = "false"
     };
 
     /// <summary>The key this host validates tokens with, for tests that mint a token of their own shape.</summary>

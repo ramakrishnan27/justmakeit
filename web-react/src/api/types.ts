@@ -49,6 +49,57 @@ export interface Workspace {
   createdAt: string;
 }
 
+/** How the connection to a mail server is encrypted. There is no unencrypted choice. */
+export type SmtpSecurity = 'starttls' | 'ssltls';
+
+/** One email hosting (SMTP) configuration of a product or client. The password is write only: it is never sent back. */
+export interface EmailHostingConfig {
+  id: string;
+  workspaceId: string;
+  name: string;
+  host: string;
+  port: number;
+  security: SmtpSecurity;
+  username: string;
+  fromName: string;
+  fromEmail: string;
+  replyTo: string | null;
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EmailHostingList {
+  items: EmailHostingConfig[];
+  /** The platform administrator enabled the Email platform for the organization: without it nothing can be saved. */
+  emailEnabled: boolean;
+  /** The server has what it needs to store a password. */
+  passwordStorageReady: boolean;
+}
+
+/** What came of sending a test email. `failure` is a code when the mail server did not take it. */
+export interface TestEmailResult {
+  sent: boolean;
+  failure: string | null;
+  serverReply: string | null;
+}
+
+/** A workspace that was deleted softly: hidden everywhere until it is restored. */
+export interface DeletedWorkspace extends Workspace {
+  deletedAt: string;
+}
+
+/** What deleting a workspace would touch. */
+export interface WorkspaceDeletionPreview {
+  scheduledPosts: number;
+  publishingPosts: number;
+}
+
+/** What a deletion did: how many scheduled posts went back to draft. */
+export interface WorkspaceDeletion {
+  unscheduledPosts: number;
+}
+
 export interface RegisterDetails {
   email: string;
   password: string;

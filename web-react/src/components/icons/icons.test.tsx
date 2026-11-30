@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { readRepositoryFile } from '@/test/repo';
 import { Icon } from './Icon';
-import { iconNames, iconPaths, resolveIcon } from './icons';
+import { filledIconPaths, iconNames, iconPaths, resolveIcon } from './icons';
 
 // The server decides which icons a menu item may use. This reads its list, so one added there fails here until it is drawn.
 const serverSource = readRepositoryFile('src/Platform.Core/Auth/Services/MenuIcons.cs');
@@ -51,6 +51,20 @@ describe('Icon', () => {
         expect(d, name).toMatch(/^[MmLlHhVvCcSsQqTtAaZz0-9\s.,-]+$/);
       }
     }
+  });
+
+  it('has a solid drawing for every icon, and draws it when asked', () => {
+    for (const name of iconNames) {
+      const paths = filledIconPaths(name);
+      expect(paths.length, name).toBeGreaterThanOrEqual(1);
+      for (const d of paths) {
+        expect(d, name).toMatch(/^[MmLlHhVvCcSsQqTtAaZz0-9\s.,-]+$/);
+      }
+    }
+    const { container } = render(<Icon name="home" filled />);
+
+    expect(container.querySelector('svg')?.getAttribute('class')).toBe('icon icon-filled');
+    expect(container.querySelector('path')?.getAttribute('d')).toBe(filledIconPaths('home')[0]);
   });
 
   it('draws the circle for a name it does not know, and different things for different icons', () => {

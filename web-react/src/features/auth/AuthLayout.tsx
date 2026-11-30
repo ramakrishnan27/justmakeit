@@ -22,8 +22,7 @@ export function AuthLayout({
   return (
     <main id="main" className="auth-page auth-brand">
       <div className="auth-header">
-        <img className="brand-mark" src="/brand-mark.svg" alt="" width={32} height={32} />
-        <span>Platform</span>
+        <img className="brand-mark" src="/logo.png" alt="JustMakeIt" width={197} height={44} />
       </div>
       <section className={`card auth-card${wide ? ' auth-card-wide' : ''}`} aria-labelledby={titleId}>
         <PageTitle id={titleId} documentTitle={documentTitle}>

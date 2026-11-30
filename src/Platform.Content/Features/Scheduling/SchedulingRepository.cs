@@ -28,6 +28,23 @@ public sealed class SchedulingRepository(IDbConnectionFactory connections) : ISc
             return ScheduleOutcome.NotFound;
         }
 
+        // The workspace row is held until the commit, so the workspace cannot be deleted in between: a deletion waits for this
+        // (and then takes the post back to draft), or this waits for the deletion and finds the workspace gone.
+        var live = await connection.QuerySingleOrDefaultAsync<Guid?>(new CommandDefinition(
+            """
+            SELECT w.id FROM workspaces w
+            JOIN content_posts p ON p.workspace_id = w.id AND p.agency_id = w.agency_id
+            WHERE p.id = @postId AND p.agency_id = @agencyId AND w.deleted_at IS NULL
+            FOR SHARE OF w
+            """,
+            new { postId, agencyId },
+            transaction,
+            cancellationToken: cancellationToken));
+        if (live is null)
+        {
+            return ScheduleOutcome.NotFound;
+        }
+
         if (!allowedFrom.Contains(status))
         {
             return ScheduleOutcome.WrongStatus;

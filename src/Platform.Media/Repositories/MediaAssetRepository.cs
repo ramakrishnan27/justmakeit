@@ -41,9 +41,12 @@ public sealed class MediaAssetRepository(IDbConnectionFactory connections) : IMe
 
     // Everything the list is narrowed by except the type, so the same text counts the tabs and fills the page. The search matches a
     // part of the file name or of a tag name; strpos is a function, not a LIKE pattern, so a % or _ that was typed means itself.
-    private const string Predicate =
-        """
-        a.agency_id = @agencyId AND a.workspace_id = @workspaceId
+    // A file of a deleted workspace is left out of everything here: the list, one file, its bytes, the catalog, delete and move.
+    private static readonly string Live = WorkspaceSql.IsLive("a.workspace_id");
+
+    private static readonly string Predicate =
+        $"""
+        a.agency_id = @agencyId AND a.workspace_id = @workspaceId AND {Live}
         AND (@folderId::uuid IS NULL OR EXISTS (
                 SELECT 1 FROM media_folder_assets fa WHERE fa.media_asset_id = a.id AND fa.folder_id = @folderId))
         AND (@uncategorized = false OR NOT EXISTS (SELECT 1 FROM media_folder_assets fa WHERE fa.media_asset_id = a.id))
@@ -116,7 +119,7 @@ public sealed class MediaAssetRepository(IDbConnectionFactory connections) : IMe
         await using var connection = await connections.OpenAsync(agencyId, userId, cancellationToken);
 
         var row = await connection.QuerySingleOrDefaultAsync<MediaAssetRow>(new CommandDefinition(
-            $"SELECT {AssetColumns} FROM media_assets a WHERE a.id = @id AND a.agency_id = @agencyId",
+            $"SELECT {AssetColumns} FROM media_assets a WHERE a.id = @id AND a.agency_id = @agencyId AND {Live}",
             new { id, agencyId },
             cancellationToken: cancellationToken));
         if (row is null)
@@ -168,7 +171,7 @@ public sealed class MediaAssetRepository(IDbConnectionFactory connections) : IMe
     {
         await using var connection = await connections.OpenAsync(agencyId, userId, cancellationToken);
         return await connection.QuerySingleOrDefaultAsync<MediaFileRecord>(new CommandDefinition(
-            "SELECT id, storage_key, mime_type, file_name, media_type FROM media_assets WHERE id = @id AND agency_id = @agencyId",
+            $"SELECT a.id, a.storage_key, a.mime_type, a.file_name, a.media_type FROM media_assets a WHERE a.id = @id AND a.agency_id = @agencyId AND {Live}",
             new { id, agencyId },
             cancellationToken: cancellationToken));
     }
@@ -183,11 +186,11 @@ public sealed class MediaAssetRepository(IDbConnectionFactory connections) : IMe
 
         await using var connection = await connections.OpenAsync(agencyId, userId, cancellationToken);
         var rows = await connection.QueryAsync<SummaryRow>(new CommandDefinition(
-            """
+            $"""
             SELECT a.id, a.workspace_id, a.file_name, a.media_type, a.mime_type, a.file_size_bytes AS size_bytes,
                    (a.metadata->>'width')::int AS width, (a.metadata->>'height')::int AS height
             FROM media_assets a
-            WHERE a.agency_id = @agencyId AND a.id = ANY(@ids)
+            WHERE a.agency_id = @agencyId AND a.id = ANY(@ids) AND {Live}
             ORDER BY a.created_at, a.id
             """,
             new { agencyId, ids = new UuidArray(ids) },
@@ -267,7 +270,7 @@ public sealed class MediaAssetRepository(IDbConnectionFactory connections) : IMe
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
         var key = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
-            "SELECT storage_key FROM media_assets WHERE id = @id AND agency_id = @agencyId",
+            $"SELECT a.storage_key FROM media_assets a WHERE a.id = @id AND a.agency_id = @agencyId AND {Live}",
             new { id, agencyId },
             transaction,
             cancellationToken: cancellationToken));
@@ -309,12 +312,12 @@ public sealed class MediaAssetRepository(IDbConnectionFactory connections) : IMe
 
         // Row-level security shows only this organization's files, so a file of another organization counts as missing.
         var workspaces = (await connection.QueryAsync<Guid>(new CommandDefinition(
-            "SELECT DISTINCT workspace_id FROM media_assets WHERE agency_id = @agencyId AND id = ANY(@ids)",
+            $"SELECT DISTINCT a.workspace_id FROM media_assets a WHERE a.agency_id = @agencyId AND a.id = ANY(@ids) AND {Live}",
             new { agencyId, ids = new UuidArray(ids) },
             transaction,
             cancellationToken: cancellationToken))).ToList();
         var found = await connection.ExecuteScalarAsync<int>(new CommandDefinition(
-            "SELECT count(*)::int FROM media_assets WHERE agency_id = @agencyId AND id = ANY(@ids)",
+            $"SELECT count(*)::int FROM media_assets a WHERE a.agency_id = @agencyId AND a.id = ANY(@ids) AND {Live}",
             new { agencyId, ids = new UuidArray(ids) },
             transaction,
             cancellationToken: cancellationToken));
@@ -326,7 +329,7 @@ public sealed class MediaAssetRepository(IDbConnectionFactory connections) : IMe
         if (folderId is not null)
         {
             var folderWorkspace = await connection.QuerySingleOrDefaultAsync<Guid?>(new CommandDefinition(
-                "SELECT workspace_id FROM media_folders WHERE id = @folderId AND agency_id = @agencyId",
+                $"SELECT f.workspace_id FROM media_folders f WHERE f.id = @folderId AND f.agency_id = @agencyId AND {WorkspaceSql.IsLive("f.workspace_id")}",
                 new { folderId, agencyId },
                 transaction,
                 cancellationToken: cancellationToken));

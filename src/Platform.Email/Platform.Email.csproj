@@ -8,4 +8,14 @@
     <ProjectReference Include="..\Platform.Core\Platform.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- SMTP. System.Net.Mail.SmtpClient cannot connect with SSL/TLS from the start (port 465). -->
+    <PackageReference Include="MailKit" Version="5.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The tests talk to a fake mail server with a certificate nothing trusts. -->
+    <InternalsVisibleTo Include="Platform.Email.Tests" />
+  </ItemGroup>
+
 </Project>

@@ -4,7 +4,10 @@ import { useApi } from '@/session/SessionContext';
 
 export type WorkspacesState = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; workspaces: Workspace[] };
 
-/** Loads the workspaces of the person's organization. `reload` reads them again (after one was added, or to retry). */
+/**
+ * Loads the workspaces of the person's organization. `reload` reads them again (after one was added, or to retry) and shows
+ * the loading line meanwhile; `refresh` reads them again and keeps what is on screen until the answer arrives.
+ */
 export function useWorkspaces() {
   const api = useApi();
   const [state, setState] = useState<WorkspacesState>({ status: 'loading' });
@@ -34,5 +37,7 @@ export function useWorkspaces() {
     setAttempt((count) => count + 1);
   }, []);
 
-  return { state, reload };
+  const refresh = useCallback(() => setAttempt((count) => count + 1), []);
+
+  return { state, reload, refresh };
 }

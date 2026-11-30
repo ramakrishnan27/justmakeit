@@ -8,6 +8,7 @@ using Platform.Content.Features.Scheduling;
 using Platform.Content.Interfaces;
 using Platform.Content.Services;
 using Platform.Helpers.Constants;
+using Platform.Helpers.ContentList;
 using Platform.Helpers.Exceptions;
 using Platform.Helpers.Tenancy;
 using Platform.Helpers.Validation;
@@ -25,6 +26,7 @@ public sealed class PostService(
     ICampaignLookup campaigns,
     IContentMediaLibrary media,
     IContentMediaUsage usage,
+    IContentEmailList emails,
     ITenantContext tenant,
     TimeProvider time,
     ILogger<PostService> logger) : IPostService
@@ -36,7 +38,31 @@ public sealed class PostService(
 
         var filter = new PostFilter(
             query.WorkspaceId, query.Type, query.Status, query.Platform, query.CampaignId, query.From, query.To, query.Q?.Trim(), query.Page, query.PageSize);
-        return PostMapper.ToPage(await posts.ListAsync(agencyId, userId, filter, cancellationToken), filter);
+
+        var templates = await EmailTemplatesForAsync(agencyId, userId, filter, cancellationToken);
+
+        // Posts and templates in one list: each is read from the top as far as the page reaches, and the page is cut after merging.
+        var postFilter = PostMapper.IsMerged(filter, templates) ? filter with { Page = 1, PageSize = filter.Page * filter.PageSize } : filter;
+        return PostMapper.ToPage(await posts.ListAsync(agencyId, userId, postFilter, cancellationToken), filter, templates);
+    }
+
+    /// <summary>
+    /// The email templates that belong in this list, or null when none can: a person without emailtemplates.view sees posts only, and
+    /// a status, platform or campaign filter asks for something a template does not have.
+    /// </summary>
+    private async Task<EmailContentList?> EmailTemplatesForAsync(
+        Guid agencyId, Guid userId, PostFilter filter, CancellationToken cancellationToken)
+    {
+        if (!tenant.HasPermission(PermissionKeys.EmailTemplatesView)
+            || filter.Status is not null || filter.Platform is not null || filter.CampaignId is not null)
+        {
+            return null;
+        }
+
+        // Under a tab of posts only their number is needed, for the Email tab.
+        var take = filter.Type is null or ContentListKinds.EmailTemplate ? filter.Page * filter.PageSize : 0;
+        return await emails.ListAsync(
+            agencyId, userId, new EmailContentQuery(filter.WorkspaceId, filter.From, filter.To, filter.Search, take), cancellationToken);
     }
 
     public async Task<PostResponse> GetAsync(Guid postId, CancellationToken cancellationToken)

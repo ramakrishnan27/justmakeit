@@ -14,9 +14,15 @@ export const CONTENT_TYPES = [
 ] as const;
 export type ContentType = (typeof CONTENT_TYPES)[number]['value'];
 
+/** The kind of an email template in the content list, and the value of its tab. Same as ContentListKinds.cs; not a kind of post. */
+export const EMAIL_LIST_TYPE = 'email_template';
+export type ListContentType = ContentType | typeof EMAIL_LIST_TYPE;
+
 /** Same values as ContentStatus.cs. */
 export const CONTENT_STATUSES = ['draft', 'scheduled', 'publishing', 'published', 'failed', 'archived'] as const;
 export type ContentStatus = (typeof CONTENT_STATUSES)[number];
+/** What a listed item says as its status: a post's, or `template` for an email template. */
+export type ListStatus = ContentStatus | 'template';
 
 /** Same values as MediaRole.cs: what a file is for on a post. The server works it out; nothing here chooses one. */
 export const MEDIA_ROLES = ['attachment', 'cover', 'thumbnail', 'slide', 'video'] as const;
@@ -149,10 +155,12 @@ export interface Post {
 export interface PostListItem {
   id: string;
   workspaceId: string;
-  contentType: ContentType;
+  /** A kind of post, or `email_template` for an email template, which is listed beside the posts. */
+  contentType: ListContentType;
   title: string;
+  /** The start of the text; for an email template, its subject. */
   excerpt: string;
-  status: ContentStatus;
+  status: ListStatus;
   visibility: Visibility;
   platforms: Array<{ platform: SocialPlatform; publishStatus: string }>;
   tags: TagItem[];
@@ -170,6 +178,8 @@ export interface PostPage {
   totalCount: number;
   totalPages: number;
   typeCounts: Record<string, number>;
+  /** Whether Email is enabled for the organization: copying an email template needs it. */
+  emailEnabled?: boolean;
 }
 
 export interface PlatformRule {
@@ -250,6 +260,24 @@ export interface SaveTemplateBody {
   hashtags: string[];
 }
 
+/** One post on the calendar. `at` is when it was published, otherwise when it is scheduled or (a draft) planned to go out. */
+export interface CalendarItem {
+  id: string;
+  workspaceId: string;
+  contentType: ContentType;
+  title: string;
+  excerpt: string;
+  status: ContentStatus;
+  at: string;
+  platforms: Array<{ platform: SocialPlatform; publishStatus: string }>;
+}
+
+/** The posts of a span of time. `truncated` says there were more than one answer carries. */
+export interface CalendarData {
+  items: CalendarItem[];
+  truncated: boolean;
+}
+
 /** The list page's filters, as they go into the query string. Empty values are left out. */
 export interface PostListParams {
   workspaceId?: string;
@@ -282,6 +310,10 @@ export function contentApi(api: ApiClient) {
   return {
     list: (params: PostListParams = {}) => api.request<PostPage>(`${posts}${queryString({ ...params })}`),
     get: (id: string) => api.request<Post>(`${posts}/${id}`),
+    calendar: (params: { from: string; to: string; workspaceId?: string }) =>
+      api.request<CalendarData>(`/v1/content/calendar${queryString({ ...params })}`),
+    setPlannedDate: (id: string, plannedAt: string) =>
+      api.request<null>(`/v1/content/calendar/posts/${id}/planned-date`, { method: 'PUT', body: { plannedAt } }),
     create: (body: SavePostBody) => api.request<Post>(posts, { method: 'POST', body }),
     update: (id: string, body: SavePostBody) => api.request<Post>(`${posts}/${id}`, { method: 'PUT', body }),
     remove: (id: string) => api.request<null>(`${posts}/${id}`, { method: 'DELETE' }),

@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Platform.Content.Features.AI;
+using Platform.Content.Features.Calendar;
 using Platform.Content.Features.Campaigns;
 using Platform.Content.Features.Hashtags;
 using Platform.Content.Features.Media;
@@ -12,6 +13,7 @@ using Platform.Content.Features.Templates;
 using Platform.Content.Interfaces;
 using Platform.Content.Repositories;
 using Platform.Content.Settings;
+using Platform.Helpers.ContentList;
 using Platform.Helpers.Media;
 
 namespace Platform.Content;
@@ -36,12 +38,14 @@ public static class ContentModule
         services.AddScoped<IContentLookupRepository, ContentLookupRepository>();
         services.AddScoped<IHashtagRepository, HashtagRepository>();
         services.AddScoped<ITemplateRepository, TemplateRepository>();
+        services.AddScoped<ICalendarRepository, CalendarRepository>();
 
         services.AddScoped<IPostService, PostService>();
         services.AddScoped<ISchedulingService, SchedulingService>();
         services.AddScoped<IPublishingService, PublishingService>();
         services.AddScoped<IHashtagService, HashtagService>();
         services.AddScoped<ITemplateService, TemplateService>();
+        services.AddScoped<ICalendarService, CalendarService>();
         services.AddScoped<ICapabilitiesService, CapabilitiesService>();
         services.AddSingleton<IPublisherCatalog, PublisherCatalog>();
 
@@ -53,6 +57,9 @@ public static class ContentModule
         // The same for telling the library where a post uses a file (IMediaAssetUsageRegistry, also registered by Platform.Media).
         services.TryAddScoped<IContentMediaUsage>(provider =>
             provider.GetService<IMediaAssetUsageRegistry>() is { } registry ? new CatalogMediaUsage(registry) : new NoMediaUsage());
+        // Email templates in the content list: when Platform.Email registered IEmailContentCatalog (in either order), as above.
+        services.TryAddScoped<IContentEmailList>(provider =>
+            provider.GetService<IEmailContentCatalog>() is { } emails ? new CatalogEmailList(emails) : new NoEmailList());
         services.TryAddSingleton<IContentAiAssistant, NotConfiguredAiAssistant>();
         services.TryAddSingleton<ICampaignLookup, NoCampaigns>();
 

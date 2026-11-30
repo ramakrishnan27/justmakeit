@@ -209,8 +209,12 @@ export function visitorServer(overrides: Record<string, Handler> = {}): Record<s
 
 /** Shows where the router is, so a test can see that an address was changed. */
 function LocationProbe() {
-  const { pathname, search } = useLocation();
-  return <output data-testid="location">{pathname + search}</output>;
+  const { pathname, search, state } = useLocation();
+  return (
+    <output data-testid="location" data-state={JSON.stringify(state ?? null)}>
+      {pathname + search}
+    </output>
+  );
 }
 
 /**

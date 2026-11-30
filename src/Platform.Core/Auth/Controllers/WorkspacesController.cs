@@ -34,4 +34,39 @@ public sealed class WorkspacesController(IWorkspaceService workspaces) : Control
         var created = await workspaces.CreateAsync(request, cancellationToken);
         return StatusCode(StatusCodes.Status201Created, created);
     }
+
+    /// <summary>Lists the deleted workspaces of the current organization. Needs the workspaces.delete permission.</summary>
+    [HttpGet("deleted")]
+    [Authorize(Policy = PolicyNames.PermissionPrefix + PermissionKeys.WorkspacesDelete)]
+    [ProducesResponseType<IReadOnlyList<DeletedWorkspaceResponse>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<DeletedWorkspaceResponse>>> ListDeleted(CancellationToken cancellationToken) =>
+        Ok(await workspaces.ListDeletedAsync(cancellationToken));
+
+    /// <summary>What deleting a workspace would touch, for the confirmation question. Needs the workspaces.delete permission.</summary>
+    [HttpGet("{id:guid}/deletion")]
+    [Authorize(Policy = PolicyNames.PermissionPrefix + PermissionKeys.WorkspacesDelete)]
+    [ProducesResponseType<WorkspaceDeletionPreviewResponse>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<WorkspaceDeletionPreviewResponse>> PreviewDeletion(Guid id, CancellationToken cancellationToken) =>
+        Ok(await workspaces.PreviewDeletionAsync(id, cancellationToken));
+
+    /// <summary>
+    /// Deletes a workspace softly: the data is kept and can be restored; scheduled posts go back to draft. Needs the
+    /// workspaces.delete permission, which only organization admins hold by default; never in an individual creator's
+    /// organization.
+    /// </summary>
+    [HttpDelete("{id:guid}")]
+    [Authorize(Policy = PolicyNames.PermissionPrefix + PermissionKeys.WorkspacesDelete)]
+    [ProducesResponseType<WorkspaceDeletionResponse>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<WorkspaceDeletionResponse>> Delete(Guid id, CancellationToken cancellationToken) =>
+        Ok(await workspaces.DeleteAsync(id, cancellationToken));
+
+    /// <summary>Restores a deleted workspace. Needs the workspaces.delete permission.</summary>
+    [HttpPost("{id:guid}/restore")]
+    [Authorize(Policy = PolicyNames.PermissionPrefix + PermissionKeys.WorkspacesDelete)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> Restore(Guid id, CancellationToken cancellationToken)
+    {
+        await workspaces.RestoreAsync(id, cancellationToken);
+        return NoContent();
+    }
 }

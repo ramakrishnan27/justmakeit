@@ -17,7 +17,7 @@ public static class WebApplicationExtensions
     private static readonly string[] MemberAppPages =
     [
         "login", "register", "dashboard", "content-studio", "media-library", "ai-studio", "calendar",
-        "workspaces", "platforms", "team", "accept-invite", "account"
+        "workspaces", "platforms", "team", "accept-invite", "account", "campaigns"
     ];
 
     /// <summary>
@@ -68,8 +68,12 @@ public static class WebApplicationExtensions
         }
 
         // Content Studio has pages under its own address: /content-studio/new and /content-studio/{id} (the editor), which are not
-        // menu items. Only this one address has a deeper part: /dashboard/anything and the others stay a real 404.
+        // menu items. Only these two addresses have a deeper part: /dashboard/anything and the others stay a real 404.
         app.MapFallbackToFile("content-studio/{*path}", "index.html", options).AllowAnonymous();
+        // The campaign editor and the contacts: /campaigns/new, /campaigns/{id} and /campaigns/contacts.
+        app.MapFallbackToFile("campaigns/{*path}", "index.html", options).AllowAnonymous();
+        // The email hosting page of one product or client: /platforms/email/{workspaceId}.
+        app.MapFallbackToFile("platforms/email/{*path}", "index.html", options).AllowAnonymous();
 
         return app;
     }

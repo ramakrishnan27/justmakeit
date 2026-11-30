@@ -26,8 +26,8 @@ export const pages: readonly PageDefinition[] = [
     permission: PERMISSIONS.dashboardView,
     Component: lazy(() => import('@/features/dashboard/DashboardPage')),
   },
-  // Content Studio and the Media Library are real pages now (013_member_studio_menu.sql seeded their menu items). AI Studio and Calendar
-  // below are still placeholders for features that are not built yet: the menu item and the permission are real, the page says it is
+  // Content Studio, the Media Library and the Calendar are real pages (013_member_studio_menu.sql seeded their menu items). AI Studio
+  // is still a placeholder for a feature that is not built yet: the menu item and the permission are real, the page says it is
   // coming soon. They sit here in the order of the menu.
   {
     key: 'content-studio',
@@ -50,12 +50,20 @@ export const pages: readonly PageDefinition[] = [
     permission: PERMISSIONS.aiStudioView,
     Component: lazy(() => import('@/features/comingSoon/AiStudioPage')),
   },
+  // Campaigns, for a company and a marketing agency (020_campaigns.sql).
+  {
+    key: 'campaigns',
+    path: '/campaigns',
+    title: 'Campaigns',
+    permission: PERMISSIONS.campaignsView,
+    Component: lazy(() => import('@/features/campaigns/CampaignsPage')),
+  },
   {
     key: 'calendar',
     path: '/calendar',
     title: 'Calendar',
     permission: PERMISSIONS.calendarView,
-    Component: lazy(() => import('@/features/comingSoon/CalendarPage')),
+    Component: lazy(() => import('@/features/calendar/CalendarPage')),
   },
   {
     key: 'workspaces',
@@ -85,7 +93,8 @@ export const pages: readonly PageDefinition[] = [
  * that compares the table above with the seeds does not look at them. Each names the permission it needs and is loaded the same
  * way. The Content Studio editor lives under the list's address: /content-studio/new makes a post, /content-studio/:id opens one
  * (the static address wins over the parameter). Opening a post needs only contentstudio.view and is read only without
- * contentstudio.create; making one needs contentstudio.create.
+ * contentstudio.create; making one needs contentstudio.create. The email hosting page lives under the Platform page's address and
+ * needs emailhosting.manage.
  */
 export const subPages: readonly PageDefinition[] = [
   {
@@ -101,5 +110,58 @@ export const subPages: readonly PageDefinition[] = [
     title: 'Post',
     permission: PERMISSIONS.contentStudioView,
     Component: lazy(() => import('@/features/content/EditPostPage')),
+  },
+  // Email templates live under Content Studio: listed with the content (the old list address redirects to their tab), written in an
+  // editor of their own. The static addresses win over /content-studio/:id above.
+  {
+    key: 'email-templates',
+    path: '/content-studio/email',
+    title: 'Email templates',
+    permission: PERMISSIONS.emailTemplatesView,
+    Component: lazy(() => import('@/features/emailTemplates/EmailTemplatesRedirect')),
+  },
+  {
+    key: 'email-template-new',
+    path: '/content-studio/email/new',
+    title: 'New email template',
+    permission: PERMISSIONS.emailTemplatesManage,
+    Component: lazy(() => import('@/features/emailTemplates/NewEmailTemplatePage')),
+  },
+  {
+    key: 'email-template',
+    path: '/content-studio/email/:id',
+    title: 'Email template',
+    permission: PERMISSIONS.emailTemplatesView,
+    Component: lazy(() => import('@/features/emailTemplates/EditEmailTemplatePage')),
+  },
+  // The campaign editor and the uploaded customers live under the Campaign menu item. The static addresses win over /campaigns/:id.
+  {
+    key: 'campaign-contacts',
+    path: '/campaigns/contacts',
+    title: 'Contacts',
+    permission: PERMISSIONS.contactsView,
+    Component: lazy(() => import('@/features/campaigns/ContactsPage')),
+  },
+  {
+    key: 'campaign-new',
+    path: '/campaigns/new',
+    title: 'New email campaign',
+    permission: PERMISSIONS.campaignsCreate,
+    Component: lazy(() => import('@/features/campaigns/NewCampaignPage')),
+  },
+  {
+    key: 'campaign',
+    path: '/campaigns/:id',
+    title: 'Email campaign',
+    permission: PERMISSIONS.campaignsView,
+    Component: lazy(() => import('@/features/campaigns/EditCampaignPage')),
+  },
+  // The email hosting (SMTP) settings of one product or client, reached from the Email tile of the Platform page.
+  {
+    key: 'platform-email',
+    path: '/platforms/email/:workspaceId',
+    title: 'Email hosting',
+    permission: PERMISSIONS.emailHostingManage,
+    Component: lazy(() => import('@/features/emailHosting/EmailHostingPage')),
   },
 ];

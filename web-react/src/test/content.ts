@@ -355,6 +355,46 @@ export function contentServer(options: ContentServerOptions = {}, overrides: Rec
   };
 
   const dynamic: Array<[RegExp, Handler]> = [
+    [
+      /^GET \/v1\/content\/calendar\?.*$/,
+      (call) => {
+        record(call, false);
+        const query = new URL(call.path, 'http://x').searchParams;
+        const from = Date.parse(query.get('from') ?? '');
+        const to = Date.parse(query.get('to') ?? '');
+        const workspace = query.get('workspaceId');
+        const items = server.posts
+          .map((p) => ({ p, at: p.publishedAt ?? p.scheduledAt }))
+          .filter(({ p, at }) => at !== null && p.status !== 'archived' && (!workspace || p.workspaceId === workspace) && Date.parse(at) >= from && Date.parse(at) < to)
+          .sort((a, b) => Date.parse(a.at as string) - Date.parse(b.at as string))
+          .map(({ p, at }) => ({
+            id: p.id,
+            workspaceId: p.workspaceId,
+            contentType: p.contentType,
+            title: p.title,
+            excerpt: p.excerpt,
+            status: p.status,
+            at,
+            platforms: p.platforms.map((t) => ({ platform: t.platform, publishStatus: t.publishStatus })),
+          }));
+        return jsonResponse(200, { items, truncated: false });
+      },
+    ],
+    [
+      /^PUT \/v1\/content\/calendar\/posts\/[^/]+\/planned-date$/,
+      (call) => {
+        record(call, true);
+        const p = find(call.path.split('/')[5] ?? '');
+        if (!p) {
+          return missing();
+        }
+        if (p.status !== 'draft') {
+          return conflict('invalid_transition');
+        }
+        touch(p, { scheduledAt: (bodyOf(call) as { plannedAt: string }).plannedAt });
+        return new Response(null, { status: 204 });
+      },
+    ],
     [/^GET \/v1\/content\/posts(\?.*)?$/, listHandler],
     [
       /^GET \/v1\/content\/posts\/[^/?]+$/,

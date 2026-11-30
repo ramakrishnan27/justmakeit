@@ -41,9 +41,9 @@ public sealed class SiteConfigurationApiTests(PostgresFixture postgres) : AuthAp
         return await ApiTestHost.ReadJsonAsync(response);
     }
 
-    // The four placeholder pages seeded by 013_member_studio_menu.sql, between Dashboard and Workspaces.
-    private static readonly string[] StudioLabels = ["Content Studio", "Media Library", "AI Studio", "Calendar"];
-    private static readonly string[] StudioPages = ["content-studio", "media-library", "ai-studio", "calendar"];
+    // The pages seeded by 013_member_studio_menu.sql and 020_campaigns.sql, between Dashboard and Workspaces.
+    private static readonly string[] StudioLabels = ["Content Studio", "Media Library", "AI Studio", "Campaign", "Calendar"];
+    private static readonly string[] StudioPages = ["content-studio", "media-library", "ai-studio", "campaigns", "calendar"];
 
     /// <summary>The labels of the member menu: the first item, the four studio pages, then the rest.</summary>
     private static string[] MenuLabels(string first, params string[] rest) => [first, .. StudioLabels, .. rest];
@@ -200,8 +200,8 @@ public sealed class SiteConfigurationApiTests(PostgresFixture postgres) : AuthAp
         AssertStatus(HttpStatusCode.OK, response);
         var reordered = await ApiTestHost.ReadJsonAsync(response);
         Assert.Equal(reversed, PagesIn(reordered));
-        Assert.Equal([10, 20, 30, 40, 50, 60, 70, 80], reordered.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("sortOrder").GetInt32()));
-        Assert.Equal(["Team", "Platform", "Workspaces", "Calendar", "AI Studio", "Media Library", "Content Studio", "Dashboard"], await MemberLabelsAsync(member.AccessToken));
+        Assert.Equal([10, 20, 30, 40, 50, 60, 70, 80, 90], reordered.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("sortOrder").GetInt32()));
+        Assert.Equal(["Team", "Platform", "Workspaces", "Calendar", "Campaign", "AI Studio", "Media Library", "Content Studio", "Dashboard"], await MemberLabelsAsync(member.AccessToken));
     }
 
     [Fact]

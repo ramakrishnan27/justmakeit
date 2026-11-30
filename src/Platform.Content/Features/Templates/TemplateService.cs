@@ -10,6 +10,7 @@ using Platform.Content.Interfaces;
 using Platform.Content.Services;
 using Platform.Helpers.Constants;
 using Platform.Helpers.Exceptions;
+using Platform.Helpers.RichText;
 using Platform.Helpers.Tenancy;
 using Platform.Helpers.Validation;
 

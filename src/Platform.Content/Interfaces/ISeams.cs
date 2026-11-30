@@ -1,3 +1,4 @@
+using Platform.Helpers.ContentList;
 using Platform.Helpers.Media;
 
 namespace Platform.Content.Interfaces;
@@ -31,6 +32,12 @@ public interface IContentMediaUsage
 
     /// <summary>The post is gone: it uses no file any more.</summary>
     Task RemoveAllAsync(Guid agencyId, Guid userId, Guid postId, CancellationToken cancellationToken);
+}
+
+/// <summary>The email templates shown in the content list. Without an Email channel there are none.</summary>
+public interface IContentEmailList
+{
+    Task<EmailContentList> ListAsync(Guid agencyId, Guid userId, EmailContentQuery query, CancellationToken cancellationToken);
 }
 
 /// <summary>An AI assistant that drafts captions, hashtags and rewrites.</summary>

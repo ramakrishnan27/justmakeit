@@ -96,8 +96,9 @@ public sealed record PostListItemResponse(
 public sealed record PostListPlatform(string Platform, string PublishStatus);
 
 /// <summary>
-/// A page of the list. <c>TypeCounts</c> is the number of posts per content type under every filter except the type, plus
-/// <c>All</c>, so the tabs keep their numbers while one of them is open.
+/// A page of the list: posts, and the email templates among them (<c>ContentType</c> <c>email_template</c>, <c>Status</c>
+/// <c>template</c>). <c>TypeCounts</c> is the number per kind under every filter except the kind, plus <c>All</c>, so the tabs keep
+/// their numbers while one of them is open. <c>EmailEnabled</c> says whether email templates can be copied.
 /// </summary>
 public sealed record PostPageResponse(
     IReadOnlyList<PostListItemResponse> Items,
@@ -105,7 +106,8 @@ public sealed record PostPageResponse(
     int PageSize,
     long TotalCount,
     int TotalPages,
-    IReadOnlyDictionary<string, long> TypeCounts);
+    IReadOnlyDictionary<string, long> TypeCounts,
+    bool EmailEnabled = true);
 
 /// <summary>One saved version of a post's text. Who saved it and when; the text itself is not sent.</summary>
 public sealed record RevisionResponse(int RevisionNumber, string Title, int BodyLength, Guid? ChangedBy, DateTimeOffset CreatedAt);

@@ -21,6 +21,7 @@ export function Modal({
   dismissible = true,
   closeDisabled = false,
   returnFocus,
+  wide = false,
   children,
 }: {
   titleId: string;
@@ -29,6 +30,8 @@ export function Modal({
   closeDisabled?: boolean;
   /** Where focus goes when the dialog closes: the control that opened it. Without it, whatever had focus when it opened. */
   returnFocus?: RefObject<HTMLElement | null>;
+  /** For content that needs room, such as the preview of an email. */
+  wide?: boolean;
   children: ReactNode;
 }) {
   const backdrop = useRef<HTMLDivElement>(null);
@@ -114,7 +117,7 @@ export function Modal({
         }
       }}
     >
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={dialog} onKeyDown={keepFocusInside}>
+      <div className={wide ? 'modal modal-wide' : 'modal'} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={dialog} onKeyDown={keepFocusInside}>
         <button className="modal-close" type="button" aria-label="Close" disabled={closeDisabled} onClick={onClose}>
           <UiIcon name="close" />
         </button>

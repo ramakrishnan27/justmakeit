@@ -22,6 +22,15 @@ export const permissionKeys = Object.freeze({
   contentStudioPublish: 'contentstudio.publish',
   mediaLibraryCreate: 'medialibrary.create',
   mediaLibraryDelete: 'medialibrary.delete',
+  workspacesDelete: 'workspaces.delete',
+  emailHostingManage: 'emailhosting.manage',
+  emailTemplatesView: 'emailtemplates.view',
+  emailTemplatesManage: 'emailtemplates.manage',
+  campaignsView: 'campaigns.view',
+  campaignsCreate: 'campaigns.create',
+  campaignsSchedule: 'campaigns.schedule',
+  contactsView: 'contacts.view',
+  contactsManage: 'contacts.manage',
 });
 
 /**

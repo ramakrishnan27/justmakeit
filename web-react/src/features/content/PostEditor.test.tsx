@@ -769,3 +769,51 @@ describe('the whole route table', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Create New Post' })).toBeTruthy();
   });
 });
+
+describe('what one page hands to the next', () => {
+  const handed = () => screen.getByTestId('location').getAttribute('data-state');
+  const titleField = () => screen.getByLabelText('Title') as HTMLInputElement;
+
+  async function saveNewPost() {
+    const opened = await open('/content-studio/new?type=blog_post');
+    await screen.findByRole('heading', { level: 1, name: 'Create New Post' });
+    await type('First');
+    fireEvent.click(actionBar().getByRole('button', { name: 'Save Draft' }));
+    await screen.findByRole('heading', { level: 1, name: 'Edit Post' });
+    await screen.findByText('Draft saved.');
+    return opened;
+  }
+
+  // A browser reload keeps a history entry's state: a post left there would be shown again, older than what was saved since.
+  it('is used once and does not stay in the history entry', async () => {
+    await saveNewPost();
+
+    await waitFor(() => expect(handed()).toBe('null'));
+  });
+
+  it('is not repeated after reading the latest version', async () => {
+    const { server } = await saveNewPost();
+    Object.assign(server.posts[0]!, { title: 'Theirs', updatedAt: '2026-11-08T11:00:00.0000000+00:00' });
+
+    await type('Mine');
+    fireEvent.click(actionBar().getByRole('button', { name: 'Save Draft' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Reload the latest version' }));
+
+    await waitFor(() => expect(titleField().value).toBe('Theirs'));
+    expect(screen.queryByText('Draft saved.')).toBeNull();
+    expect(server.requests).toContain('GET /v1/content/posts/new-1');
+  });
+
+  it('reaches the copy made from a post’s own editor, which is the same page', async () => {
+    const { server } = await open('/content-studio/p1', { posts: [post('p1', { status: 'published', publishedAt: '2026-11-07T09:00:00Z' })] });
+    await screen.findByRole('heading', { level: 1, name: 'Edit Post' });
+
+    fireEvent.click(screen.getByRole('button', { name: /Duplicate/ }));
+
+    expect(await screen.findByText('A copy was made as a draft.')).toBeTruthy();
+    await waitFor(() => expect(titleField().value).toBe('Copy of Post p1'));
+    expect(location()).toMatch(/^\/content-studio\/copy-/);
+    await waitFor(() => expect(handed()).toBe('null'));
+    expect(server.requests.some((line) => line.startsWith('GET /v1/content/posts/copy-'))).toBe(false);
+  });
+});

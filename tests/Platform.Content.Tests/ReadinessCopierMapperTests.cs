@@ -201,7 +201,7 @@ public sealed class ReadinessCopierMapperTests
         Assert.Equal(19, page.TotalCount);
         Assert.Equal(4, page.TotalPages);
         Assert.Equal(
-            new Dictionary<string, long> { ["social_post"] = 10, ["blog_post"] = 6, ["video_script"] = 0, ["carousel"] = 3, ["short_reel"] = 0, ["all"] = 19 },
+            new Dictionary<string, long> { ["social_post"] = 10, ["blog_post"] = 6, ["video_script"] = 0, ["carousel"] = 3, ["short_reel"] = 0, ["email_template"] = 0, ["all"] = 19 },
             page.TypeCounts);
         Assert.Equal(["x"], page.Items[0].Platforms.Select(p => p.Platform));
         Assert.Equal(["Motivation"], page.Items[0].Tags.Select(t => t.Name));

@@ -22,7 +22,7 @@ describe('the two apps', () => {
   });
 
   it('list the pages behind sign-in, and each lands on one of them', () => {
-    expect(memberApp.pagePaths).toEqual(['/dashboard', '/content-studio', '/media-library', '/ai-studio', '/calendar', '/workspaces', '/platforms', '/team']);
+    expect(memberApp.pagePaths).toEqual(['/dashboard', '/content-studio', '/media-library', '/ai-studio', '/campaigns', '/calendar', '/workspaces', '/platforms', '/team']);
     expect(adminApp.pagePaths).toEqual(['/admin', '/admin/users', '/admin/channels']);
     expect(memberApp.pagePaths).toContain(memberApp.homePath);
     expect(adminApp.pagePaths).toContain(adminApp.homePath);

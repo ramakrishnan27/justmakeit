@@ -77,9 +77,11 @@ public sealed class MigrationTests(PostgresFixture postgres) : IAsyncLifetime
         // 005_menus_permissions.sql five, 006_remove_refresh_tokens.sql drops the two that held refresh tokens
         // (001 and 002 create them again on every run and 006 drops them again) and 007_team_members.sql adds
         // member_invitations and session_revocations, 011_channels.sql two more (channels, organization_channels; this
-        // assertion still said 13 after it, so it was already stale), 014_content_studio.sql fourteen and
-        // 016_media_library.sql ten (media_assets and the nine tables around it); a second run adds none.
-        Assert.Equal(39, await DbTestSupport.ScalarAsync<long>(
+        // assertion still said 13 after it, so it was already stale), 014_content_studio.sql fourteen,
+        // 016_media_library.sql ten (media_assets and the nine tables around it) and 018_email_hosting.sql one
+        // (email_hosting_configs), 019_email_templates.sql one (email_templates) and 020_campaigns.sql two (contacts, campaigns) and 021_email_sending.sql three (campaign_sends,
+        // campaign_deliveries, email_suppressions); a second run adds none.
+        Assert.Equal(46, await DbTestSupport.ScalarAsync<long>(
             owner,
             "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace " +
             "WHERE n.nspname = 'public' AND c.relkind = 'r'"));

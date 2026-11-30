@@ -5,8 +5,8 @@ import { businessModelLabel } from '@/lib/format';
 import { useSessionActions, useSignedIn } from '@/session/SessionContext';
 
 /**
- * The bar across the top: the menu button (narrow screens), who this is (the organization of a member, "Site admin" for the
- * platform account), the person and Sign out.
+ * The bar across the top: the menu button (narrow screens), the logo, who this is (the organization of a member, "Site admin"
+ * for the platform account), the person and Sign out.
  */
 export function AppHeader({
   drawerOpen,
@@ -44,9 +44,14 @@ export function AppHeader({
           <Icon name="menu" />
           <span className="visually-hidden">Menu</span>
         </button>
+        {/* The symbol alone where room is short, the symbol and name from the width where the sidebar becomes a column. */}
+        <picture className="header-brand">
+          <source media="(min-width: 720px)" srcSet="/logo-name.png" width={126} height={28} />
+          <img className="header-logo" src="/logo-mark.png" alt="JustMakeIt" width={31} height={24} />
+        </picture>
         {state.kind === 'admin' ? (
           <p className="brand">
-            Platform <Badge tone="accent">Site admin</Badge>
+            <Badge tone="accent">Site admin</Badge>
           </p>
         ) : (
           <p className="brand">

@@ -166,7 +166,7 @@ describe('the rich text editor (Tiptap)', () => {
     await waitFor(() => expect(plainText(current())).toContain('!'));
 
     // What the server's validator names, read from its source.
-    const source = readRepositoryFile('src/Platform.Content/Features/Posts/RichTextDocument.cs');
+    const source = readRepositoryFile('src/Platform.Core/Helpers/RichText/RichTextDocument.cs');
     const linkRule = source.slice(source.indexOf('private static string? ValidateLink'), source.indexOf('public static bool IsSafeLink'));
     const accepted: Record<string, string[]> = {
       link: [...linkRule.matchAll(/case "(\w+)" when/g)].map((match) => match[1] ?? ''),

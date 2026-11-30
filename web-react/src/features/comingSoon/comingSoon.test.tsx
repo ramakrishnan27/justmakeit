@@ -12,19 +12,17 @@ import {
   renderApp,
 } from '@/test/renderApp';
 
-// AI Studio and Calendar are placeholders for features that are not built yet: the menu item and the permission are
-// real, the page says it is coming soon. (Content Studio and the Media Library were two until their pages were built: see features/content and
-// features/media.) The sidebar
-// still shows all four items, so `sidebarPages` keeps Content Studio in the order of the menu.
-const studioPages = [
-  { path: '/ai-studio', title: 'AI Studio', permission: PERMISSIONS.aiStudioView, item: aiStudioItem, icon: 'sparkles' },
-  { path: '/calendar', title: 'Calendar', permission: PERMISSIONS.calendarView, item: calendarItem, icon: 'calendar' },
-] as const;
+// AI Studio is a placeholder for a feature that is not built yet: the menu item and the permission are real, the page
+// says it is coming soon. (Content Studio, the Media Library and the Calendar were placeholders until their pages were
+// built: see features/content, features/media and features/calendar.) The sidebar still shows all four items, so
+// `sidebarPages` keeps them in the order of the menu.
+const studioPages = [{ path: '/ai-studio', title: 'AI Studio', permission: PERMISSIONS.aiStudioView, item: aiStudioItem, icon: 'sparkles' }] as const;
 
 const sidebarPages = [
   { permission: PERMISSIONS.contentStudioView, item: contentStudioItem },
   { permission: PERMISSIONS.mediaLibraryView, item: mediaLibraryItem },
   ...studioPages,
+  { permission: PERMISSIONS.calendarView, item: calendarItem },
 ];
 
 const everyStudioPermission: PermissionKey[] = sidebarPages.map((page) => page.permission);

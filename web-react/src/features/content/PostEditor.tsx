@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ApiError } from '@/api/client';
 import type { Capabilities, ContentType, PlatformRule, Post, Template } from '@/api/content';
 import type { Workspace } from '@/api/types';
@@ -56,6 +56,7 @@ export function PostEditor({
   workspaces,
   workspaceWord,
   accountName,
+  initialNotice,
   onReload,
 }: {
   post: Post | null;
@@ -65,12 +66,13 @@ export function PostEditor({
   workspaces: readonly Pick<Workspace, 'id' | 'name'>[];
   workspaceWord: string;
   accountName: string;
+  /** A message to show on arrival ("A copy was made as a draft."). */
+  initialNotice: string | null;
   /** Reads the post again (after a conflict) and starts the page from the latest version. */
   onReload: () => void;
 }) {
   const content = useContentApi();
   const navigate = useNavigate();
-  const location = useLocation();
   const canCreate = useCan({ permission: PERMISSIONS.contentStudioCreate });
   const canPublish = useCan({ permission: PERMISSIONS.contentStudioPublish });
 
@@ -82,7 +84,7 @@ export function PostEditor({
   const [problem, setProblem] = useState<string | null>(null);
   const [fieldProblems, setFieldProblems] = useState<Record<string, string[]>>({});
   const [conflict, setConflict] = useState(false);
-  const [notice, setNotice] = useState<string | null>((location.state as { notice?: string } | null)?.notice ?? null);
+  const [notice, setNotice] = useState<string | null>(initialNotice);
   const [preview, setPreview] = useState(false);
   const editor = useRef<RichTextEditorHandle>(null);
 

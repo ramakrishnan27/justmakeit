@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { PostListItem } from '@/api/content';
 import { useDismiss } from '@/lib/uiHooks';
-import { actionLabels, availableActions, type Abilities, type RowAction } from './rowActionRules';
+import { actionLabels, itemActions, itemPath, type Abilities, type RowAction } from './rowActionRules';
 
 /**
  * The "…" button of a row and the menu it opens. Edit (or Open) is a link to the post; the others are buttons that tell the page
@@ -44,10 +44,10 @@ export function RowActions({
 
       {open ? (
         <ul className="menu-popover menu-popover-end" role="menu" aria-label={`Actions for ${name}`}>
-          {availableActions(post.status, abilities).map((action) => (
+          {itemActions(post, abilities).map((action) => (
             <li key={action} role="none">
               {action === 'edit' || action === 'open' ? (
-                <Link role="menuitem" className="menu-item" to={`/content-studio/${post.id}`} onClick={close}>
+                <Link role="menuitem" className="menu-item" to={itemPath(post)} onClick={close}>
                   {actionLabels[action]}
                 </Link>
               ) : (

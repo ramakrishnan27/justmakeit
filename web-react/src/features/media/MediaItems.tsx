@@ -14,7 +14,7 @@ interface ItemProps {
   onAction: (action: AssetAction, asset: MediaAsset) => void;
 }
 
-/** One tick box that names the file it is for. The box is 44 px square, as every control is, and sits on the corner of the file. */
+/** One tick box that names the file it is for. The box is as big as every control is, and sits on the corner of the file. */
 function SelectBox({ asset, selected, onToggle }: Pick<ItemProps, 'asset' | 'selected' | 'onToggle'>) {
   return (
     <label className="media-check">

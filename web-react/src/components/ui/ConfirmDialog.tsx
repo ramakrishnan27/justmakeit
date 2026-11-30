@@ -13,6 +13,7 @@ export function ConfirmDialog({
   busy,
   error,
   danger = false,
+  confirmDisabled = false,
   onConfirm,
   onCancel,
 }: {
@@ -23,6 +24,8 @@ export function ConfirmDialog({
   busy: boolean;
   error: string | null;
   danger?: boolean;
+  /** The action cannot be taken (yet): what the dialog says explains why. */
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -42,7 +45,7 @@ export function ConfirmDialog({
         <button className="button" type="button" ref={cancel} autoFocus disabled={busy} onClick={onCancel}>
           {cancelLabel}
         </button>
-        <button className={`button ${danger ? 'button-danger' : 'button-primary'}`} type="button" disabled={busy} onClick={onConfirm}>
+        <button className={`button ${danger ? 'button-danger' : 'button-primary'}`} type="button" disabled={busy || confirmDisabled} onClick={onConfirm}>
           {busy ? 'Working…' : confirmLabel}
         </button>
       </div>

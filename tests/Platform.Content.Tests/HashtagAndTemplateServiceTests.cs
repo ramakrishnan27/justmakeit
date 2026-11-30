@@ -200,7 +200,7 @@ public sealed class TemplateServiceTests : ServiceTestBase
     }
 
     private static string RichText(System.Text.Json.JsonElement? doc) =>
-        Platform.Content.Features.Posts.RichTextDocument.ToPlainText(doc!.Value);
+        Platform.Helpers.RichText.RichTextDocument.ToPlainText(doc!.Value);
 
     [Fact]
     public async Task Create_ChecksEveryField()

@@ -25,8 +25,8 @@ public sealed partial class PermissionKeysTests
     }
 
     [Fact]
-    public void ThereAreSixteenKeys_SoAddingOneMeansSeedingItAndSayingWhoGetsIt() =>
-        Assert.Equal(16, PermissionKeys.All.Count);
+    public void ThereAreTwentyKeys_SoAddingOneMeansSeedingItAndSayingWhoGetsIt() =>
+        Assert.Equal(25, PermissionKeys.All.Count);
 
     [Theory]
     [InlineData(PermissionKeys.MediaLibraryCreate, "medialibrary.create")]

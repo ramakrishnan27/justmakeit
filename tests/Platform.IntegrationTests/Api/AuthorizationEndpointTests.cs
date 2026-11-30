@@ -76,6 +76,28 @@ public sealed class AuthorizationEndpointTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
+    private Task<HttpResponseMessage> DeletionCallAsync(string method, string path, string? token) => method switch
+    {
+        "GET" => _host.GetAsync(path, token),
+        "DELETE" => _host.DeleteAsync(path, token),
+        _ => _host.PostAsync(path, null, token)
+    };
+
+    [Theory]
+    [InlineData("GET", "/v1/workspaces/deleted")]
+    [InlineData("GET", "/v1/workspaces/6f2f9c1e-0000-4000-8000-000000000001/deletion")]
+    [InlineData("DELETE", "/v1/workspaces/6f2f9c1e-0000-4000-8000-000000000001")]
+    [InlineData("POST", "/v1/workspaces/6f2f9c1e-0000-4000-8000-000000000001/restore")]
+    public async Task DeletingAndRestoringWorkspaces_NeedsASignIn_AndOnlyAnOrganizationAdminHoldsThePermission(string method, string path)
+    {
+        Assert.Equal(HttpStatusCode.Unauthorized, (await DeletionCallAsync(method, path, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await DeletionCallAsync(method, path, SiteAdminToken())).StatusCode);
+        foreach (var role in new[] { OrganizationRole.ClientManager, OrganizationRole.MarketingManager, OrganizationRole.ContentWriter })
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await DeletionCallAsync(method, path, Token(role))).StatusCode);
+        }
+    }
+
     // --- Site admin console: who may call what -----------------------------------------------
 
     private string SiteAdminToken() => _host.Factory.CreateSiteAdminAccessToken(Guid.NewGuid());

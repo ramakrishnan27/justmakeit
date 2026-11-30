@@ -1,4 +1,4 @@
-import { SOCIAL_PLATFORMS, type PlatformRule } from '@/api/content';
+import { EMAIL_LIST_TYPE, SOCIAL_PLATFORMS, type PlatformRule } from '@/api/content';
 import type { Workspace } from '@/api/types';
 import { UiIcon } from '@/components/icons/UiIcon';
 import { DATE_RANGES, STATUS_FILTERS, platformName } from '@/lib/content';
@@ -34,6 +34,8 @@ export function ContentFilters({
   workspaceAll: string;
 }) {
   const enabled = new Set(rules.filter((rule) => rule.enabled).map((rule) => rule.platform));
+  // An email template has neither a status nor a social platform.
+  const email = filters.type === EMAIL_LIST_TYPE;
 
   return (
     <div className="content-filters" role="search" aria-label="Filter content">
@@ -57,7 +59,7 @@ export function ContentFilters({
         <label className="visually-hidden" htmlFor="filter-status">
           Status
         </label>
-        <select id="filter-status" value={filters.status} onChange={(event) => onChange({ status: event.target.value, page: 1 })}>
+        <select id="filter-status" value={filters.status} disabled={email} onChange={(event) => onChange({ status: event.target.value, page: 1 })}>
           <option value="">All Status</option>
           {STATUS_FILTERS.map((status) => (
             <option key={status.value} value={status.value}>
@@ -71,7 +73,7 @@ export function ContentFilters({
         <label className="visually-hidden" htmlFor="filter-platform">
           Platform
         </label>
-        <select id="filter-platform" value={filters.platform} onChange={(event) => onChange({ platform: event.target.value, page: 1 })}>
+        <select id="filter-platform" value={filters.platform} disabled={email} onChange={(event) => onChange({ platform: event.target.value, page: 1 })}>
           <option value="">All Platforms</option>
           {SOCIAL_PLATFORMS.map((platform) => (
             <option key={platform} value={platform}>

@@ -18,6 +18,12 @@ public static class PermissionKeys
     /// <summary>Add a workspace: <c>POST /v1/workspaces</c> and the add form.</summary>
     public const string WorkspacesCreate = "workspaces.create";
 
+    /// <summary>
+    /// Delete a workspace (a product or a client) and restore a deleted one (seeded by <c>017_workspace_soft_delete.sql</c>). Held
+    /// by the organization admin of a company and of an agency; a creator keeps the one workspace they have.
+    /// </summary>
+    public const string WorkspacesDelete = "workspaces.delete";
+
     /// <summary>Baseline behind the <c>CanRead</c> policy: read the organization's data.</summary>
     public const string DataRead = "data.read";
 
@@ -83,12 +89,48 @@ public static class PermissionKeys
     /// </summary>
     public const string MediaLibraryDelete = "medialibrary.delete";
 
+    /// <summary>
+    /// See, add, change and delete the email hosting (SMTP) settings of a product or a client: <c>/v1/email/hosting</c> (seeded by
+    /// <c>018_email_hosting.sql</c>). Held by organization admins, and by the content writer of an individual creator, who works alone.
+    /// </summary>
+    public const string EmailHostingManage = "emailhosting.manage";
+
+    /// <summary>
+    /// See and preview the email templates of each product or client: <c>/v1/email/templates</c> (seeded by
+    /// <c>019_email_templates.sql</c>). Held by every role.
+    /// </summary>
+    public const string EmailTemplatesView = "emailtemplates.view";
+
+    /// <summary>
+    /// Add, change, copy and delete email templates (seeded by <c>019_email_templates.sql</c>). Held by every role that changes data.
+    /// </summary>
+    public const string EmailTemplatesManage = "emailtemplates.manage";
+
+    /// <summary>
+    /// Open the Campaign page and see the campaigns of each product or client: <c>/v1/campaigns</c> (seeded by
+    /// <c>020_campaigns.sql</c>). The five campaign and contact permissions are held in a company and an agency only.
+    /// </summary>
+    public const string CampaignsView = "campaigns.view";
+
+    /// <summary>Add, change, copy and delete draft campaigns (seeded by <c>020_campaigns.sql</c>).</summary>
+    public const string CampaignsCreate = "campaigns.create";
+
+    /// <summary>Schedule a campaign, or take a scheduled one back to draft (seeded by <c>020_campaigns.sql</c>).</summary>
+    public const string CampaignsSchedule = "campaigns.schedule";
+
+    /// <summary>See the uploaded customers of each product or client: <c>/v1/contacts</c> (seeded by <c>020_campaigns.sql</c>).</summary>
+    public const string ContactsView = "contacts.view";
+
+    /// <summary>Upload and delete customers (seeded by <c>020_campaigns.sql</c>).</summary>
+    public const string ContactsManage = "contacts.manage";
+
     /// <summary>Every key in the catalog. A test keeps this list, the constants above and the seeded table equal.</summary>
     public static readonly IReadOnlyList<string> All =
     [
         DashboardView, WorkspacesView, WorkspacesCreate, DataRead, DataWrite, OrganizationManage, MembersManage, PlatformsView,
         ContentStudioView, MediaLibraryView, AiStudioView, CalendarView, ContentStudioCreate, ContentStudioPublish,
-        MediaLibraryCreate, MediaLibraryDelete
+        MediaLibraryCreate, MediaLibraryDelete, WorkspacesDelete, EmailHostingManage, EmailTemplatesView, EmailTemplatesManage,
+        CampaignsView, CampaignsCreate, CampaignsSchedule, ContactsView, ContactsManage
     ];
 
     /// <summary>

@@ -24,7 +24,7 @@ import {
   togglePlatform,
   type PostDraft,
 } from './postDraft';
-import { availableActions, isEditable } from './rowActionRules';
+import { availableActions, isEditable, itemActions, itemPath } from './rowActionRules';
 import {
   MARK_TYPES,
   MAX_HASHTAGS,
@@ -66,7 +66,7 @@ describe('the lists in the page match the server', () => {
     expect(policy).toMatch(/Video\s*=\s*"video"/);
   });
   it('the kinds of node and mark the editor document may hold', () => {
-    const source = readRepositoryFile('src/Platform.Content/Features/Posts/RichTextDocument.cs');
+    const source = readRepositoryFile('src/Platform.Core/Helpers/RichText/RichTextDocument.cs');
     const nodeTypes = [...source.matchAll(/^\s*\["([A-Za-z]+)"\]\s*=/gm)].map((match) => match[1] ?? '');
     expect(nodeTypes.length).toBeGreaterThan(0);
     expect([...NODE_TYPES].sort()).toEqual([...nodeTypes].sort());
@@ -541,5 +541,36 @@ describe('which menu item a page belongs to', () => {
 describe('the helper server for the tests', () => {
   it('targets have a pending status until publishing says otherwise', () => {
     expect(target('x').publishStatus).toBe('pending');
+  });
+});
+
+describe('email templates in the list', () => {
+  const email = { id: 'e1', contentType: 'email_template' as const, status: 'template' as const };
+
+  it('are a kind the address may ask for', () => {
+    expect(filtersFromSearch(new URLSearchParams('type=email_template')).type).toBe('email_template');
+  });
+
+  it('open in the email editor, and posts in the post editor', () => {
+    expect(itemPath(email)).toBe('/content-studio/email/e1');
+    expect(itemPath({ id: 'p1', contentType: 'blog_post' })).toBe('/content-studio/p1');
+  });
+
+  it('offer what the email permissions allow, never what only a post can do', () => {
+    const everything = { canCreate: true, canPublish: true };
+
+    expect(itemActions(email, { ...everything, canManageEmail: true, emailEnabled: true })).toEqual(['edit', 'duplicate', 'delete']);
+    expect(itemActions(email, { ...everything, canManageEmail: true, emailEnabled: false })).toEqual(['open', 'delete']);
+    expect(itemActions(email, everything)).toEqual(['open']);
+    expect(itemActions({ contentType: 'blog_post', status: 'draft' }, everything)).toEqual(['edit', 'duplicate', 'archive', 'delete']);
+  });
+
+  it('has the same words for the kind and the status as the server', () => {
+    const kinds = readRepositoryFile('src/Platform.Content/Features/Posts/ContentListKinds.cs');
+
+    expect(kinds).toContain('EmailTemplate = "email_template"');
+    expect(kinds).toContain('TemplateStatus = "template"');
+    expect(contentTypeLabel('email_template')).toBe('Email Template');
+    expect(statusLabel('template')).toBe('Template');
   });
 });

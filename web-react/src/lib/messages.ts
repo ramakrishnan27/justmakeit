@@ -174,6 +174,99 @@ export function messageForPlatformsLoadError(error: unknown): string {
   return offline;
 }
 
+/** What to show when the email hosting settings of a product or client could not be loaded. */
+export function messageForEmailHostingLoadError(error: unknown, word = 'workspace'): string {
+  if (error instanceof ApiError) {
+    if (error.status === 403) {
+      return 'Your role cannot manage email hosting.';
+    }
+    if (error.code === 'workspace_not_found') {
+      return `That ${word} was not found.`;
+    }
+    return error.status === 429 ? tooMany : 'The email hosting settings could not be loaded.';
+  }
+  return offline;
+}
+
+/** What to tell the person when saving or deleting an email hosting configuration failed. */
+export function messageForEmailHostingError(error: unknown, action: 'save' | 'delete' = 'save'): string {
+  if (error instanceof ApiError) {
+    if (error.status === 403) {
+      return 'Your role cannot manage email hosting.';
+    }
+    if (error.code === 'platform_not_enabled') {
+      return 'Email is not enabled for your organization. Ask the platform administrator.';
+    }
+    if (error.code === 'encryption_not_configured') {
+      return 'Passwords cannot be saved yet: the server is not set up for it. Ask the platform administrator.';
+    }
+    if (error.code === 'email_host_exists') {
+      return 'There is already a configuration with that name.';
+    }
+    if (error.code === 'email_host_not_found') {
+      return 'This configuration no longer exists. Close this and reload the page.';
+    }
+    if (error.status === 429) {
+      return tooMany;
+    }
+    const field = firstFieldError(error);
+    if (field) {
+      return field;
+    }
+  }
+  return action === 'delete'
+    ? 'The configuration could not be deleted. Try again in a moment.'
+    : 'The configuration could not be saved. Try again in a moment.';
+}
+
+const testFailures: Record<string, string> = {
+  host_not_found: 'The server name could not be found. Check the SMTP server.',
+  host_not_allowed: 'That server is on this machine or a private network, so it cannot be used.',
+  connection_failed: 'Could not connect to the server. Check the server name and the port.',
+  timeout: 'The server did not answer in time. Check the port and the encryption: SSL/TLS usually uses 465, STARTTLS 587.',
+  tls_failed:
+    'A secure connection could not be made. Check the encryption and the port: SSL/TLS usually uses 465, STARTTLS 587. The certificate must match the server name.',
+  tls_not_offered: 'The server does not offer STARTTLS on this port. Try SSL/TLS, usually on port 465.',
+  authentication_failed: 'The server did not accept the user name and password. Edit the configuration and check them.',
+  sender_rejected: 'The server does not allow this sender email. Use the address of the mailbox you sign in with.',
+  recipient_rejected: 'The server did not accept that recipient address.',
+  rejected: 'The server refused the message.',
+};
+
+/** What a failed test means, from the code the server answered with. */
+export function messageForTestFailure(failure: string | null): string {
+  return (failure && Object.hasOwn(testFailures, failure) ? testFailures[failure] : undefined) ?? 'The test email was not sent.';
+}
+
+/** What to tell the person when the test itself could not be run. */
+export function messageForTestEmailError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 403) {
+      return 'Your role cannot manage email hosting.';
+    }
+    if (error.code === 'platform_not_enabled') {
+      return 'Email is not enabled for your organization. Ask the platform administrator.';
+    }
+    if (error.code === 'encryption_not_configured') {
+      return 'The server is not set up to read saved passwords. Ask the platform administrator.';
+    }
+    if (error.code === 'password_unreadable') {
+      return 'The saved password cannot be read. Edit the configuration and enter it again.';
+    }
+    if (error.code === 'email_host_not_found') {
+      return 'This configuration no longer exists. Close this and reload the page.';
+    }
+    if (error.code === 'too_many_test_emails') {
+      return 'Too many test emails. Wait a minute, then try again.';
+    }
+    if (error.status === 429) {
+      return tooMany;
+    }
+    return firstFieldError(error) ?? 'The test could not be run. Try again in a moment.';
+  }
+  return offline;
+}
+
 /** What to tell an organization admin when adding a workspace failed. */
 export function messageForWorkspaceError(error: unknown, word = 'workspace'): string {
   if (error instanceof ApiError) {
@@ -192,6 +285,55 @@ export function messageForWorkspaceError(error: unknown, word = 'workspace'): st
     }
   }
   return `The ${word} could not be added. Try again in a moment.`;
+}
+
+/** What to show when deleting a workspace, or checking what it would touch, failed. */
+export function messageForDeleteWorkspaceError(error: unknown, word = 'workspace'): string {
+  if (error instanceof ApiError) {
+    if (error.status === 403) {
+      return `Your role cannot delete ${word}s.`;
+    }
+    // Only the server's own answer says that: a 404 without it can be a server that does not have this route.
+    if (error.code === 'workspace_not_found') {
+      return `This ${word} was already deleted.`;
+    }
+    if (error.code === 'last_workspace') {
+      return `You need at least one ${word}, so the last one cannot be deleted.`;
+    }
+    if (error.code === 'workspace_publishing') {
+      return 'A post is being published right now. Try again in a few minutes.';
+    }
+    if (error.status === 429) {
+      return tooMany;
+    }
+    return `The ${word} could not be deleted. Try again in a moment.`;
+  }
+  return offline;
+}
+
+/** What to show when restoring a deleted workspace failed. */
+export function messageForRestoreWorkspaceError(error: unknown, word = 'workspace'): string {
+  if (error instanceof ApiError) {
+    if (error.status === 403) {
+      return `Your role cannot restore ${word}s.`;
+    }
+    if (error.code === 'workspace_not_found') {
+      return `This ${word} was already restored.`;
+    }
+    if (error.status === 429) {
+      return tooMany;
+    }
+    return `The ${word} could not be restored. Try again in a moment.`;
+  }
+  return offline;
+}
+
+/** What to show when the deleted workspaces could not be loaded. */
+export function messageForDeletedWorkspacesLoadError(error: unknown, word = 'workspace'): string {
+  if (error instanceof ApiError) {
+    return error.status === 429 ? tooMany : `Your deleted ${word}s could not be loaded.`;
+  }
+  return offline;
 }
 
 /** What to show when the team could not be loaded. */
@@ -447,6 +589,48 @@ export function contentFieldProblems(error: unknown): Record<string, string[]> {
   return error instanceof ApiError && error.status === 400 && error.errors ? error.errors : {};
 }
 
+const emailTemplateCodes: Record<string, string> = {
+  email_template_not_found: 'That email template was not found. It may have been deleted.',
+  email_template_exists: 'There is already a template with that name.',
+  email_template_changed: 'This template was changed after you opened it. Reload it to see the latest version.',
+  platform_not_enabled: 'Email is not enabled for your organization. Ask the platform administrator.',
+  workspace_not_found: 'That product or client was not found.',
+};
+
+/** What to tell a person when saving, copying or deleting an email template failed. */
+export function messageForEmailTemplateError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code !== null && Object.hasOwn(emailTemplateCodes, error.code)) {
+      return emailTemplateCodes[error.code] ?? 'The request failed.';
+    }
+    if (error.status === 429) {
+      return tooMany;
+    }
+    if (error.status === 403) {
+      return 'Your role is not allowed to do that.';
+    }
+    return firstFieldError(error) ?? 'That did not work. Try again in a moment.';
+  }
+  return offline;
+}
+
+/** What to show when email templates could not be loaded. */
+export function messageForEmailTemplateLoadError(error: unknown, subject = 'The email templates'): string {
+  if (error instanceof ApiError) {
+    if (error.status === 429) {
+      return tooMany;
+    }
+    if (error.status === 403) {
+      return 'Your role cannot see email templates.';
+    }
+    if (error.status === 404) {
+      return error.code === 'workspace_not_found' ? 'That product or client was not found.' : 'That email template was not found. It may have been deleted.';
+    }
+    return `${subject} could not be loaded.`;
+  }
+  return offline;
+}
+
 /** What to show when the Media Library, or a part of it (the folders, the settings), could not be loaded. */
 export function messageForMediaLoadError(error: unknown, subject = 'The media'): string {
   if (error instanceof ApiError) {
@@ -494,4 +678,62 @@ export function messageForMediaError(error: unknown): string {
 /** The problems of a 400 answer, field by field, for showing next to the fields. Empty for any other error. */
 export function mediaFieldProblems(error: unknown): Record<string, string[]> {
   return error instanceof ApiError && error.status === 400 && error.errors ? error.errors : {};
+}
+
+const campaignCodes: Record<string, string> = {
+  campaign_not_found: 'That campaign was not found. It may have been deleted.',
+  campaign_changed: 'This campaign was changed after you opened it. Reload it to see the latest version.',
+  campaign_not_editable: 'Only a draft can be changed. Take the campaign back to draft first.',
+  campaign_not_deletable: 'Only a draft can be deleted. Take the campaign back to draft first.',
+  campaign_not_scheduled: 'This campaign is not scheduled any more.',
+  sending_not_configured: 'The server is not set up to send campaigns yet. Ask the platform administrator.',
+  no_email_hosting: 'Add an email hosting configuration for this product or client first, under Platform, Email.',
+  campaigns_not_available: 'Campaigns are for companies and marketing agencies.',
+  channel_not_available: 'Only email campaigns can be written so far.',
+  no_recipients: 'The audience has nobody to send to. Upload contacts or widen the audience.',
+  platform_not_enabled: 'Email is not enabled for your organization. Ask the platform administrator.',
+  workspace_not_found: 'That product or client was not found.',
+  contact_not_found: 'That contact was not found. It may have been deleted.',
+  contact_exists: 'There is already a contact with that UID here.',
+  contact_changed: 'This contact was changed after you opened it. Close this and open it again to see the latest version.',
+  csv_empty: 'The file has no customers. It needs a heading row and at least one row below it.',
+  csv_malformed: 'The file could not be read as CSV. In Excel, use Save As and pick “CSV UTF-8”.',
+  csv_too_many_rows: 'The file has more than 20,000 rows. Split it and upload the parts.',
+};
+
+/** What to tell a person when a change to a campaign or a contact list failed. */
+export function messageForCampaignError(error: unknown): string {
+  if (error instanceof ApiError) {
+    // This one names the missing columns, so the server's own words are the useful ones.
+    if (error.code === 'csv_missing_columns') {
+      return error.message;
+    }
+    if (error.code !== null && Object.hasOwn(campaignCodes, error.code)) {
+      return campaignCodes[error.code] ?? 'The request failed.';
+    }
+    if (error.status === 429) {
+      return tooMany;
+    }
+    if (error.status === 403) {
+      return 'Your role is not allowed to do that.';
+    }
+    return firstFieldError(error) ?? 'That did not work. Try again in a moment.';
+  }
+  return 'The server could not be reached. Check your connection and try again.';
+}
+
+/** What to tell a person when campaigns or contacts could not be read. */
+export function messageForCampaignLoadError(error: unknown, subject = 'The campaigns'): string {
+  if (error instanceof ApiError) {
+    if (error.code !== null && Object.hasOwn(campaignCodes, error.code)) {
+      return campaignCodes[error.code] ?? `${subject} could not be loaded.`;
+    }
+    if (error.status === 429) {
+      return tooMany;
+    }
+    if (error.status === 403) {
+      return 'Your role cannot see this.';
+    }
+  }
+  return `${subject} could not be loaded.`;
 }

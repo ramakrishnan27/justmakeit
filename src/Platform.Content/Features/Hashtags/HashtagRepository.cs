@@ -21,11 +21,11 @@ public sealed class HashtagRepository(IDbConnectionFactory connections) : IHasht
 
         // starts_with is a function, not a LIKE pattern, so a % or _ the person typed means itself.
         var rows = await connection.QueryAsync<SuggestionRow>(new CommandDefinition(
-            """
+            $"""
             SELECT min(h.hashtag) AS hashtag, count(*)::int AS uses
             FROM content_hashtags h
             JOIN content_posts p ON p.id = h.post_id AND p.agency_id = h.agency_id
-            WHERE h.agency_id = @agencyId
+            WHERE h.agency_id = @agencyId AND {WorkspaceSql.IsLive("p.workspace_id")}
               AND (@workspaceId::uuid IS NULL OR p.workspace_id = @workspaceId)
               AND (@prefix::text IS NULL OR starts_with(lower(h.hashtag), lower(@prefix)))
             GROUP BY lower(h.hashtag)
@@ -44,6 +44,7 @@ public sealed class HashtagRepository(IDbConnectionFactory connections) : IHasht
             $"""
             SELECT {ContentColumns.Tag} FROM content_tags
             WHERE agency_id = @agencyId AND (@workspaceId::uuid IS NULL OR workspace_id = @workspaceId)
+              AND {WorkspaceSql.IsLive("content_tags.workspace_id")}
             ORDER BY lower(name), id
             """,
             new { agencyId, workspaceId },

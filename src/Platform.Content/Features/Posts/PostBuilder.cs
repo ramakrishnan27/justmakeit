@@ -6,6 +6,7 @@ using Platform.Content.Entities;
 using Platform.Content.Enums;
 using Platform.Content.Features.Hashtags;
 using Platform.Content.Features.Media;
+using Platform.Helpers.RichText;
 using Platform.Helpers.Validation;
 
 namespace Platform.Content.Features.Posts;

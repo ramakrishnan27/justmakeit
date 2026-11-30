@@ -15,7 +15,7 @@ public sealed class PostServiceTests : ServiceTestBase
     private readonly PostService _service;
 
     public PostServiceTests() =>
-        _service = new PostService(Posts, Lookups, Campaigns, Media, Usage, Tenant, Time, NullLogger<PostService>.Instance);
+        _service = new PostService(Posts, Lookups, Campaigns, Media, Usage, new NoEmailList(), Tenant, Time, NullLogger<PostService>.Instance);
 
     private static readonly CancellationToken Ct = CancellationToken.None;
 

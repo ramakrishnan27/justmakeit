@@ -62,7 +62,7 @@ describe('the Platform page', () => {
     expect(container.innerHTML).not.toContain('/v1/site/');
   });
 
-  it('is read only: no button, no switch, no form', async () => {
+  it('is read only without emailhosting.manage: no button, no switch, no form', async () => {
     await open();
     await screen.findByText('Instagram');
 
@@ -96,6 +96,104 @@ describe('the Platform page', () => {
     await open({}, [], { 'GET /v1/platforms': () => jsonResponse(403, { code: 'insufficient_permission' }) });
 
     expect((await screen.findByRole('alert')).textContent).toContain('Your role cannot see the platforms.');
+  });
+});
+
+describe('opening a platform', () => {
+  const manage = [PERMISSIONS.dashboardView, PERMISSIONS.platformsView, PERMISSIONS.workspacesView, PERMISSIONS.emailHostingManage];
+  const channels = [platform('c1', 'Instagram', true), platform('c2', 'Email', true), platform('c3', 'SMS', false)];
+  const workspaces = [
+    { id: 'w1', name: 'Alpha Soap', createdAt: '2026-03-05T10:30:00Z' },
+    { id: 'w2', name: 'Beta Juice', createdAt: '2026-03-06T10:30:00Z' },
+  ];
+
+  function openWith(options: MemberOptions = {}, list: unknown[] = workspaces) {
+    return open({ permissions: manage, role: 'organizationadmin', ...options }, channels, {
+      'GET /v1/workspaces': () => jsonResponse(200, list),
+      'GET /v1/email/hosting?workspaceId=w1': () => jsonResponse(200, { items: [], emailEnabled: true, passwordStorageReady: true }),
+      'GET /v1/email/hosting?workspaceId=w2': () => jsonResponse(200, { items: [], emailEnabled: true, passwordStorageReady: true }),
+    });
+  }
+
+  it('makes only the enabled platforms openable', async () => {
+    await openWith();
+
+    expect(await screen.findByRole('button', { name: 'Set up Email' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Set up Instagram' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Set up SMS' })).toBeNull();
+    expect(screen.getByText('Choose an enabled platform to set it up.')).toBeTruthy();
+  });
+
+  it.each([
+    ['company', 'product', 'Products'],
+    ['agency', 'client', 'Clients'],
+  ] as const)('asks a %s for a %s in a dialog, and reads the list only then', async (businessModel, word, many) => {
+    const { fetchFn } = await openWith({ businessModel });
+    await screen.findByRole('button', { name: 'Set up Email' });
+    expect(fetchFn.calls.map(requestLine)).not.toContain('GET /v1/workspaces');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Set up Email' }));
+
+    const dialog = await screen.findByRole('dialog', { name: `Select a ${word}` });
+    expect(within(dialog).getByText(`Which ${word} do you want to set up Email for?`)).toBeTruthy();
+    const choices = await within(dialog).findByRole('list', { name: many });
+    expect(within(choices).getAllByRole('button').map((button) => button.textContent)).toEqual(['Alpha Soap', 'Beta Juice']);
+  });
+
+  it('goes to the email hosting of the one chosen', async () => {
+    await openWith();
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up Email' }));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Beta Juice' }));
+
+    expect(await heading('Email hosting')).toBeTruthy();
+    expect(screen.getByTestId('location').textContent).toBe('/platforms/email/w2');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // The sidebar still marks Platform.
+    const link = within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Platform' });
+    expect(link.getAttribute('aria-current')).toBe('page');
+  });
+
+  it('says a platform other than Email is coming soon, after the product is chosen', async () => {
+    await openWith();
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up Instagram' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Alpha Soap' }));
+
+    expect(await screen.findByText('Instagram is coming soon for Alpha Soap. Only Email can be set up right now.')).toBeTruthy();
+    // Nothing is left to select, so the dialog is no longer titled as if there were.
+    expect(screen.getByRole('dialog', { name: 'Instagram' })).toBeTruthy();
+    expect(screen.getByTestId('location').textContent).toBe('/platforms');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose another product' }));
+    expect(screen.getByRole('button', { name: 'Beta Juice' })).toBeTruthy();
+  });
+
+  it('asks an individual creator nothing: their one workspace is opened', async () => {
+    await openWith({ businessModel: 'creator', role: 'contentwriter' }, [workspaces[0]]);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up Email' }));
+
+    expect(await heading('Email hosting')).toBeTruthy();
+    expect(screen.getByTestId('location').textContent).toBe('/platforms/email/w1');
+    expect(screen.queryByRole('button', { name: 'Change workspace' })).toBeNull();
+  });
+
+  it('points to the Workspaces page when there is nothing to choose', async () => {
+    await openWith({}, []);
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up Email' }));
+
+    expect((await screen.findByRole('link', { name: 'Add one first.' })).getAttribute('href')).toBe('/workspaces');
+  });
+
+  it('closes on the × button without going anywhere', async () => {
+    await openWith();
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up Email' }));
+    await screen.findByRole('dialog');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('location').textContent).toBe('/platforms');
   });
 });
 

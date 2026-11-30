@@ -18,11 +18,11 @@ public sealed class MediaFolderRepository(IDbConnectionFactory connections) : IM
     {
         await using var connection = await connections.OpenAsync(agencyId, userId, cancellationToken);
         return (await connection.QueryAsync<MediaFolderRow>(new CommandDefinition(
-            """
+            $"""
             SELECT f.id, f.name, f.parent_folder_id, count(fa.media_asset_id)::int AS asset_count
             FROM media_folders f
             LEFT JOIN media_folder_assets fa ON fa.folder_id = f.id AND fa.agency_id = f.agency_id
-            WHERE f.agency_id = @agencyId AND f.workspace_id = @workspaceId
+            WHERE f.agency_id = @agencyId AND f.workspace_id = @workspaceId AND {WorkspaceSql.IsLive("f.workspace_id")}
             GROUP BY f.id
             ORDER BY lower(f.name), f.id
             """,
@@ -34,11 +34,11 @@ public sealed class MediaFolderRepository(IDbConnectionFactory connections) : IM
     {
         await using var connection = await connections.OpenAsync(agencyId, userId, cancellationToken);
         return (await connection.QueryAsync<MediaTagCountRow>(new CommandDefinition(
-            """
+            $"""
             SELECT t.id, t.name, count(at.media_asset_id)::int AS asset_count
             FROM media_tags t
             LEFT JOIN media_asset_tags at ON at.tag_id = t.id AND at.agency_id = t.agency_id
-            WHERE t.agency_id = @agencyId AND t.workspace_id = @workspaceId
+            WHERE t.agency_id = @agencyId AND t.workspace_id = @workspaceId AND {WorkspaceSql.IsLive("t.workspace_id")}
             GROUP BY t.id
             ORDER BY count(at.media_asset_id) DESC, lower(t.name), t.id
             """,
@@ -50,11 +50,11 @@ public sealed class MediaFolderRepository(IDbConnectionFactory connections) : IM
     {
         await using var connection = await connections.OpenAsync(agencyId, userId, cancellationToken);
         var row = await connection.QuerySingleAsync<CountsRow>(new CommandDefinition(
-            """
+            $"""
             SELECT count(*)::int AS total,
                    (count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM media_folder_assets fa WHERE fa.media_asset_id = a.id)))::int AS uncategorized
             FROM media_assets a
-            WHERE a.agency_id = @agencyId AND a.workspace_id = @workspaceId
+            WHERE a.agency_id = @agencyId AND a.workspace_id = @workspaceId AND {WorkspaceSql.IsLive("a.workspace_id")}
             """,
             new { agencyId, workspaceId },
             cancellationToken: cancellationToken));
@@ -79,7 +79,7 @@ public sealed class MediaFolderRepository(IDbConnectionFactory connections) : IM
     {
         await using var connection = await connections.OpenAsync(agencyId, userId, cancellationToken);
         var deleted = await connection.ExecuteAsync(new CommandDefinition(
-            "DELETE FROM media_folders WHERE id = @id AND agency_id = @agencyId",
+            $"DELETE FROM media_folders WHERE id = @id AND agency_id = @agencyId AND {WorkspaceSql.IsLive("media_folders.workspace_id")}",
             new { id, agencyId },
             cancellationToken: cancellationToken));
         return deleted > 0;

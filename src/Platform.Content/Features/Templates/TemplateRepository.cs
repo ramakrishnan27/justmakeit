@@ -15,7 +15,7 @@ public sealed class TemplateRepository(IDbConnectionFactory connections) : ITemp
         return (await connection.QueryAsync<ContentTemplate>(new CommandDefinition(
             $"""
             SELECT {ContentColumns.Template} FROM content_templates
-            WHERE agency_id = @agencyId AND is_active
+            WHERE agency_id = @agencyId AND is_active AND {WorkspaceSql.IsLive("content_templates.workspace_id")}
               AND (@workspaceId::uuid IS NULL OR workspace_id = @workspaceId)
               AND (@contentType::text IS NULL OR content_type = @contentType)
             ORDER BY lower(name), id
@@ -48,7 +48,7 @@ public sealed class TemplateRepository(IDbConnectionFactory connections) : ITemp
     {
         await using var connection = await connections.OpenAsync(agencyId, userId, cancellationToken);
         var deleted = await connection.ExecuteAsync(new CommandDefinition(
-            "DELETE FROM content_templates WHERE id = @templateId AND agency_id = @agencyId",
+            $"DELETE FROM content_templates WHERE id = @templateId AND agency_id = @agencyId AND {WorkspaceSql.IsLive("content_templates.workspace_id")}",
             new { templateId, agencyId },
             cancellationToken: cancellationToken));
         return deleted == 1;

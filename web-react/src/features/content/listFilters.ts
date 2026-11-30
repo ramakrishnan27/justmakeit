@@ -2,7 +2,7 @@
 // link all show the same list. These two functions are the only place the address and the filters meet; what the address holds is
 // checked here, because a person can type anything into it.
 
-import { CONTENT_STATUSES, CONTENT_TYPES, SOCIAL_PLATFORMS, type PostListParams } from '@/api/content';
+import { CONTENT_STATUSES, CONTENT_TYPES, EMAIL_LIST_TYPE, SOCIAL_PLATFORMS, type PostListParams } from '@/api/content';
 import { DATE_RANGES, rangeStart } from '@/lib/content';
 
 export const PAGE_SIZE = 10;
@@ -30,10 +30,7 @@ export function filtersFromSearch(search: URLSearchParams): ListFilters {
   const page = Number.parseInt(search.get('page') ?? '', 10);
   const workspaceId = search.get('workspace') ?? '';
   return {
-    type: oneOf(
-      search.get('type'),
-      CONTENT_TYPES.map((entry) => entry.value),
-    ),
+    type: oneOf(search.get('type'), [...CONTENT_TYPES.map((entry) => entry.value), EMAIL_LIST_TYPE]),
     status: oneOf(search.get('status'), CONTENT_STATUSES),
     platform: oneOf(search.get('platform'), SOCIAL_PLATFORMS),
     range: oneOf(

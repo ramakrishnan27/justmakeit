@@ -45,12 +45,16 @@ public sealed partial class WebClientHostingTests : IAsyncLifetime
     [InlineData("/dashboard/")]
     [InlineData("/workspaces")]
     [InlineData("/platforms")]
+    [InlineData("/platforms/email/0b6c1a0e-7a9e-4d0c-9d0a-3d6f4b7d8f11")]
     [InlineData("/content-studio")]
     [InlineData("/content-studio/new")]
     [InlineData("/content-studio/0b6c1a0e-7a9e-4d0c-9d0a-3d6f4b7d8f11")]
     [InlineData("/media-library")]
     [InlineData("/ai-studio")]
     [InlineData("/calendar")]
+    [InlineData("/campaigns")]
+    [InlineData("/campaigns/new")]
+    [InlineData("/campaigns/contacts")]
     [InlineData("/workspaces/")]
     [InlineData("/team")]
     [InlineData("/account")]
@@ -203,7 +207,7 @@ public sealed partial class WebClientHostingTests : IAsyncLifetime
         // The fallback authorization policy must not close the page that lets a person sign in.
         foreach (var path in new[]
                  {
-                     "/", "/admin", "/admin/login", "/admin/menus", "/admin/permissions", "/login", "/register", "/dashboard", "/workspaces", "/platforms", "/content-studio", "/media-library", "/ai-studio", "/calendar",
+                     "/", "/admin", "/admin/login", "/admin/menus", "/admin/permissions", "/login", "/register", "/dashboard", "/workspaces", "/platforms", "/content-studio", "/media-library", "/ai-studio", "/calendar", "/campaigns",
                      "/team", "/accept-invite", "/account", "/css/app.css", "/js/main.js", "/js/components/app-shell.js",
                      "/js/pages/admin-login.js", "/js/pages/member-login.js", "/js/pages/member-register.js"
                  })

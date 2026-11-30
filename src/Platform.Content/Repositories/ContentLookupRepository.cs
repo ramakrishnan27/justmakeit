@@ -17,7 +17,7 @@ public sealed class ContentLookupRepository(IDbConnectionFactory connections) : 
     {
         await using var connection = await connections.OpenAsync(agencyId, userId, cancellationToken);
         return await connection.ExecuteScalarAsync<bool>(new CommandDefinition(
-            "SELECT EXISTS (SELECT 1 FROM workspaces WHERE id = @workspaceId AND agency_id = @agencyId)",
+            "SELECT EXISTS (SELECT 1 FROM workspaces WHERE id = @workspaceId AND agency_id = @agencyId AND deleted_at IS NULL)",
             new { workspaceId, agencyId },
             cancellationToken: cancellationToken));
     }
