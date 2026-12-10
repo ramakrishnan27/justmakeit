@@ -7,7 +7,7 @@ import { ErrorNotice, Loading } from '@/components/ui/Notice';
 import { PageTitle } from '@/components/ui/PageTitle';
 import { PlatformSetupDialog } from '@/features/platforms/PlatformSetupDialog';
 import { useWorkspaces } from '@/features/workspaces/useWorkspaces';
-import { draftFrom, hostingBody, securityLabel } from '@/lib/emailHosting';
+import { draftFrom, emailProviders, hostingBody, providerFor, securityLabel } from '@/lib/emailHosting';
 import { messageForEmailHostingError, messageForEmailHostingLoadError, messageForWorkspacesLoadError } from '@/lib/messages';
 import { allowsSeveralWorkspaces, workspaceWords } from '@/lib/roles';
 import { useApi, useMember } from '@/session/SessionContext';
@@ -36,6 +36,7 @@ function HostingCard({
   onMakeDefault: () => void;
   onDelete: () => void;
 }) {
+  const provider = providerFor(config.host);
   return (
     <li className="card hosting">
       <div className="hosting-head">
@@ -43,6 +44,12 @@ function HostingCard({
         {config.isDefault ? <Badge tone="paid">Default</Badge> : null}
       </div>
       <dl className="hosting-details">
+        {provider.key !== 'custom' ? (
+          <div>
+            <dt>Provider</dt>
+            <dd>{provider.name}</dd>
+          </div>
+        ) : null}
         <div>
           <dt>Server</dt>
           <dd>{`${config.host}:${config.port} · ${securityLabel(config.security)}`}</dd>
@@ -160,7 +167,7 @@ function EmailHosting({ workspaceId }: { workspaceId: string }) {
           ← Platforms
         </Link>
       </p>
-      <PageTitle documentTitle="Email hosting">Email hosting</PageTitle>
+      <PageTitle documentTitle="Email delivery settings">Email delivery settings</PageTitle>
 
       {workspaces.state.status === 'loading' ? <Loading /> : null}
 
@@ -221,10 +228,45 @@ function EmailHosting({ workspaceId }: { workspaceId: string }) {
                   </div>
                 ) : null}
 
-                <div className="page-actions">
-                  <button className="button button-primary button-pill" type="button" disabled={!canAdd} onClick={() => setEditing(null)}>
-                    Add configuration
-                  </button>
+                <div className="delivery-options" role="group" aria-label="Delivery method">
+                  <section className="card delivery-option" aria-labelledby="deliveryCustom">
+                    <div className="hosting-head">
+                      <h2 id="deliveryCustom" className="hosting-name">
+                        Customer SMTP
+                      </h2>
+                      <Badge tone="paid">Available</Badge>
+                    </div>
+                    <p>Connect your own email hosting provider.</p>
+                    <ul className="delivery-choice-list" aria-label="Supported providers">
+                      {emailProviders.map((provider) => (
+                        <li key={provider.key}>{provider.name}</li>
+                      ))}
+                    </ul>
+                    <div className="hosting-actions">
+                      <button className="button button-primary button-pill" type="button" disabled={!canAdd} onClick={() => setEditing(null)}>
+                        Add configuration
+                      </button>
+                    </div>
+                  </section>
+                  <section className="card delivery-option delivery-option-soon" aria-labelledby="deliveryManaged">
+                    <div className="hosting-head">
+                      <h2 id="deliveryManaged" className="hosting-name">
+                        JustMakeIt SMTP
+                      </h2>
+                      <Badge tone="model">Coming soon</Badge>
+                    </div>
+                    <p>Managed email delivery provided by JustMakeIt.</p>
+                    <ul className="delivery-choice-list" aria-label="What it will offer">
+                      <li>Managed sending infrastructure</li>
+                      <li>Managed delivery limits</li>
+                      <li>Sending reputation management</li>
+                    </ul>
+                    <div className="hosting-actions">
+                      <button className="button" type="button" disabled>
+                        Not available yet
+                      </button>
+                    </div>
+                  </section>
                 </div>
 
                 {list.items.length === 0 ? (

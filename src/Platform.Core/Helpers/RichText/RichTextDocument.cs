@@ -30,26 +30,70 @@ public static partial class RichTextDocument
         ["listItem"] = ["paragraph", "bulletList", "orderedList"],
         ["blockquote"] = ["paragraph", "heading", "bulletList", "orderedList", "blockquote"],
         ["hardBreak"] = [],
-        ["text"] = []
+        ["text"] = [],
+        // Only in an email (see the email profile below); a post or a template of Content Studio refuses it.
+        [EmailButton] = [],
+        [EmailImage] = []
     };
+
+    /// <summary>The block of an email that is a button: a label and a web address, drawn as a coloured link. Email profile only.</summary>
+    public const string EmailButton = "emailButton";
+
+    public const int MaxButtonLabel = 60;
+
+    /// <summary>
+    /// A picture in an email: the id of an uploaded picture, its alternative text, a size and an alignment. Email profile only, and a
+    /// block between the others like the button. Whether the id is a picture of this product or client is the caller's rule.
+    /// </summary>
+    public const string EmailImage = "emailImage";
+
+    public const int MaxImageAltLength = 200;
+
+    /// <summary>The most pictures one email may hold: they travel inside it, and mail providers limit its size.</summary>
+    public const int MaxEmailImages = 5;
+
+    /// <summary>The widths a picture may be shown at: small, medium and large.</summary>
+    public static readonly IReadOnlyList<string> ImageSizes = ["small", "medium", "large"];
+
+    /// <summary>
+    /// What the email profile adds to the standard one, for the editor of an email (a template or a campaign): text colour and size,
+    /// alignment of a paragraph, a heading or a button, and the button itself. Each is a fixed list, not a free value, so that nothing
+    /// reaches the page or the mail as a style the editor did not offer. The web client's lists must be the same (a test compares).
+    /// </summary>
+    public static readonly IReadOnlyList<string> EmailMarkTypes = ["textColor", "fontSize"];
+
+    /// <summary>The colours of the email profile, as the six digit codes the editor stores.</summary>
+    public static readonly IReadOnlyList<string> TextColors =
+        ["#374151", "#6b7280", "#b91c1c", "#c2410c", "#a16207", "#15803d", "#0f766e", "#1d4ed8", "#7e22ce", "#be185d"];
+
+    /// <summary>The sizes of the email profile: smaller than the text, larger, and much larger. No mark is the normal size.</summary>
+    public static readonly IReadOnlyList<string> FontSizes = ["small", "large", "xlarge"];
+
+    /// <summary>The alignments of the email profile. No setting is left.</summary>
+    public static readonly IReadOnlyList<string> Alignments = ["left", "center", "right"];
 
     /// <summary>The marks a piece of text may carry.</summary>
     public static readonly IReadOnlyList<string> MarkTypes = ["bold", "italic", "underline", "link"];
 
-    /// <summary>Every kind of node, root included.</summary>
-    public static IReadOnlyCollection<string> NodeTypes => Allowed.Keys;
+    /// <summary>Every kind of node of the standard profile, root included. The email profile adds <see cref="EmailButton"/>.</summary>
+    public static IReadOnlyCollection<string> NodeTypes => Allowed.Keys.Where(type => !IsEmailBlock(type)).ToArray();
+
+    /// <summary>A block only the email profile has: the button and the picture.</summary>
+    private static bool IsEmailBlock(string type) => type is EmailButton or EmailImage;
 
     private sealed class Counter
     {
         public int Nodes;
         public int TextLength;
+        public int Images;
+        public bool Email;
     }
 
     /// <summary>
     /// Adds one field error under <paramref name="field"/> when the document is not valid. A missing document (null) is valid: a
     /// post may have no text yet; whether it needs some is the caller's rule.
     /// </summary>
-    public static void Validate(JsonElement? document, string field, ValidationErrors errors)
+    public static void Validate(JsonElement? document, string field, ValidationErrors errors, bool email = false)
     {
         if (document is null || document.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
         {
@@ -63,7 +107,7 @@ public static partial class RichTextDocument
             return;
         }
 
-        var problem = VisitNode(document.Value, null, 0, new Counter());
+        var problem = VisitNode(document.Value, null, 0, new Counter { Email = email });
         if (problem is not null)
         {
             errors.Add(field, problem);
@@ -137,7 +181,13 @@ public static partial class RichTextDocument
             return "The content has a kind of part this editor does not use.";
         }
 
-        if (parent is null ? type != "doc" : !Allowed[parent].Contains(type))
+        if (IsEmailBlock(type) && !counter.Email)
+        {
+            return "The content has a kind of part this editor does not use.";
+        }
+
+        // A button or a picture stands between the blocks of the message, not inside a list or a quote.
+        if (parent is null ? type != "doc" : !Allowed[parent].Contains(type) && !(IsEmailBlock(type) && parent == "doc"))
         {
             return $"A {type} cannot go there.";
         }
@@ -150,7 +200,7 @@ public static partial class RichTextDocument
             }
 
             counter.TextLength += text.Length;
-            return counter.TextLength > MaxTextLength ? "The text is too long." : hasMarks ? ValidateMarks(marks) : null;
+            return counter.TextLength > MaxTextLength ? "The text is too long." : hasMarks ? ValidateMarks(marks, counter.Email) : null;
         }
 
         if (hasText || hasMarks)
@@ -158,10 +208,15 @@ public static partial class RichTextDocument
             return "Only a piece of text has text or marks.";
         }
 
-        var attrsProblem = ValidateAttrs(type, hasAttrs ? attrs : null);
+        var attrsProblem = ValidateAttrs(type, hasAttrs ? attrs : null, counter.Email);
         if (attrsProblem is not null)
         {
             return attrsProblem;
+        }
+
+        if (type == EmailImage && ++counter.Images > MaxEmailImages)
+        {
+            return $"An email can hold at most {MaxEmailImages} pictures.";
         }
 
         if (!hasContent)
@@ -192,11 +247,14 @@ public static partial class RichTextDocument
         return null;
     }
 
-    private static string? ValidateAttrs(string type, JsonElement? attrs)
+    private static string? ValidateAttrs(string type, JsonElement? attrs, bool email)
     {
         if (attrs is null || attrs.Value.ValueKind == JsonValueKind.Null)
         {
-            return type == "heading" ? "A heading needs a level." : null;
+            return type == "heading" ? "A heading needs a level."
+                : type == EmailButton ? "A button needs a label and an address."
+                : type == EmailImage ? "A picture needs to say which picture it is."
+                : null;
         }
 
         if (attrs.Value.ValueKind != JsonValueKind.Object)
@@ -209,6 +267,16 @@ public static partial class RichTextDocument
             case "heading":
                 foreach (var property in attrs.Value.EnumerateObject())
                 {
+                    if (email && property.Name == "textAlign")
+                    {
+                        if (!IsAlignment(property.Value))
+                        {
+                            return "That alignment is not one this editor offers.";
+                        }
+
+                        continue;
+                    }
+
                     if (property.Name != "level" || !property.Value.TryGetInt32(out var level) || level is < 1 or > 3)
                     {
                         return "A heading has a level from 1 to 3 and nothing else.";
@@ -216,6 +284,67 @@ public static partial class RichTextDocument
                 }
 
                 return attrs.Value.TryGetProperty("level", out _) ? null : "A heading needs a level.";
+            case "paragraph" when email:
+                foreach (var property in attrs.Value.EnumerateObject())
+                {
+                    if (property.Name != "textAlign" || !IsAlignment(property.Value))
+                    {
+                        return "A paragraph has an alignment and nothing else.";
+                    }
+                }
+
+                return null;
+            case EmailButton:
+                string? label = null, href = null;
+                foreach (var property in attrs.Value.EnumerateObject())
+                {
+                    switch (property.Name)
+                    {
+                        case "label" when property.Value.ValueKind == JsonValueKind.String:
+                            label = property.Value.GetString()!.Trim();
+                            break;
+                        case "href" when property.Value.ValueKind == JsonValueKind.String:
+                            href = property.Value.GetString();
+                            break;
+                        case "textAlign" when IsAlignment(property.Value):
+                            break;
+                        default:
+                            return "A button has a label, an address and an alignment, and nothing else.";
+                    }
+                }
+
+                if (string.IsNullOrEmpty(label) || label.Length > MaxButtonLabel || label.Any(char.IsControl))
+                {
+                    return $"A button needs a label of at most {MaxButtonLabel} characters, on one line.";
+                }
+
+                return IsSafeLink(href) ? null : "A button must lead to a web address (http or https) or an email address (mailto).";
+            case EmailImage:
+                Guid imageId = Guid.Empty;
+                foreach (var property in attrs.Value.EnumerateObject())
+                {
+                    switch (property.Name)
+                    {
+                        case "imageId" when property.Value.ValueKind == JsonValueKind.String
+                                            && Guid.TryParseExact(property.Value.GetString(), "D", out var parsed) && parsed != Guid.Empty:
+                            imageId = parsed;
+                            break;
+                        case "alt" when property.Value.ValueKind == JsonValueKind.Null
+                                        || (property.Value.ValueKind == JsonValueKind.String
+                                            && property.Value.GetString()!.Length <= MaxImageAltLength
+                                            && !property.Value.GetString()!.Any(char.IsControl)):
+                            break;
+                        case "size" when property.Value.ValueKind == JsonValueKind.Null
+                                         || (property.Value.ValueKind == JsonValueKind.String && ImageSizes.Contains(property.Value.GetString()!)):
+                            break;
+                        case "textAlign" when IsAlignment(property.Value):
+                            break;
+                        default:
+                            return "A picture has an id, a description, a size and an alignment, and nothing else.";
+                    }
+                }
+
+                return imageId == Guid.Empty ? "A picture needs to say which picture it is." : null;
             case "orderedList":
                 foreach (var property in attrs.Value.EnumerateObject())
                 {
@@ -239,7 +368,10 @@ public static partial class RichTextDocument
         }
     }
 
-    private static string? ValidateMarks(JsonElement marks)
+    private static bool IsAlignment(JsonElement value) =>
+        value.ValueKind == JsonValueKind.Null || (value.ValueKind == JsonValueKind.String && Alignments.Contains(value.GetString()!));
+
+    private static string? ValidateMarks(JsonElement marks, bool email)
     {
         if (marks.ValueKind != JsonValueKind.Array)
         {
@@ -271,7 +403,7 @@ public static partial class RichTextDocument
                 }
             }
 
-            if (type is null || !MarkTypes.Contains(type))
+            if (type is null || !(MarkTypes.Contains(type) || (email && EmailMarkTypes.Contains(type))))
             {
                 return "The content has a kind of mark this editor does not use.";
             }
@@ -281,7 +413,13 @@ public static partial class RichTextDocument
                 return "A piece of text cannot have the same mark twice.";
             }
 
-            var problem = type == "link" ? ValidateLink(attrs) : NoSettings(attrs);
+            var problem = type switch
+            {
+                "link" => ValidateLink(attrs),
+                "textColor" => OneChoice(attrs, "color", TextColors, "That colour is not one this editor offers."),
+                "fontSize" => OneChoice(attrs, "size", FontSizes, "That text size is not one this editor offers."),
+                _ => NoSettings(attrs)
+            };
             if (problem is not null)
             {
                 return problem;
@@ -289,6 +427,27 @@ public static partial class RichTextDocument
         }
 
         return null;
+    }
+
+    private static string? OneChoice(JsonElement? attrs, string name, IReadOnlyList<string> allowed, string message)
+    {
+        if (attrs is null || attrs.Value.ValueKind != JsonValueKind.Object)
+        {
+            return message;
+        }
+
+        var found = false;
+        foreach (var property in attrs.Value.EnumerateObject())
+        {
+            if (property.Name != name || property.Value.ValueKind != JsonValueKind.String || !allowed.Contains(property.Value.GetString()!))
+            {
+                return message;
+            }
+
+            found = true;
+        }
+
+        return found ? null : message;
     }
 
     private static string? NoSettings(JsonElement? attrs) =>
@@ -372,6 +531,21 @@ public static partial class RichTextDocument
                     AppendBlock(child, blocks);
                 }
 
+                break;
+            case EmailButton when node.TryGetProperty("attrs", out var button) && button.ValueKind == JsonValueKind.Object:
+                // The plain text version of an email has no buttons: the label and where it leads, so the way on is not lost.
+                var buttonLabel = button.TryGetProperty("label", out var l) && l.ValueKind == JsonValueKind.String ? l.GetString() : null;
+                var buttonHref = button.TryGetProperty("href", out var h) && h.ValueKind == JsonValueKind.String ? h.GetString() : null;
+                if (!string.IsNullOrWhiteSpace(buttonLabel) && !string.IsNullOrWhiteSpace(buttonHref))
+                {
+                    blocks.Add($"{buttonLabel!.Trim()}: {buttonHref}");
+                }
+
+                break;
+            case EmailImage when node.TryGetProperty("attrs", out var image) && image.ValueKind == JsonValueKind.Object:
+                // A picture has no text. Its description stands in for it, so an email of one picture still has something to say.
+                var description = image.TryGetProperty("alt", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString()!.Trim() : string.Empty;
+                blocks.Add(description.Length == 0 ? "[Image]" : $"[Image: {description}]");
                 break;
             case "bulletList" or "orderedList":
                 blocks.Add(string.Join("\n", ListLines(node, string.Empty)));

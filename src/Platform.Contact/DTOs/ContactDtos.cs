@@ -1,7 +1,7 @@
-using Platform.Email.Models;
+using Platform.Contact.Models;
 using Platform.Helpers.Validation;
 
-namespace Platform.Email.DTOs;
+namespace Platform.Contact.DTOs;
 
 /// <summary>The contact list of one product or client, from the query string.</summary>
 public sealed record ContactListQuery(
@@ -23,7 +23,7 @@ public sealed record ContactListQuery(
             errors.Add("workspaceId", "Choose a product or client.");
         }
 
-        if (Status is not null && !CampaignValues.ContactStatuses.Contains(Status))
+        if (Status is not null && !ContactStatuses.All.Contains(Status))
         {
             errors.Add("status", "That is not a contact status.");
         }
@@ -50,7 +50,6 @@ public sealed record ContactListQuery(
 public sealed record ContactResponse(
     Guid Id,
     Guid WorkspaceId,
-    string Uid,
     string Name,
     string Email,
     string Mobile,
@@ -69,15 +68,15 @@ public sealed record ContactListResponse(
     int TotalPages);
 
 /// <summary>
-/// What the form sends to add or change one contact. Every property is nullable so that a missing field is reported as a field error.
-/// The organization is never sent: it is the signed-in one.
+/// What the form sends to add or change one contact. Only the name is required: anything else may be left out or empty. When editing,
+/// the whole contact is sent and what is left out is cleared, except the status, which then stays. The organization is never sent: it
+/// is the signed-in one.
 /// </summary>
 public sealed class SaveContactRequest
 {
     /// <summary>The product or client the contact belongs to. Required when adding; ignored when editing (a contact stays where it is).</summary>
     public Guid? WorkspaceId { get; init; }
 
-    public string? Uid { get; init; }
     public string? Name { get; init; }
     public string? Email { get; init; }
     public string? Mobile { get; init; }
@@ -95,7 +94,7 @@ public sealed class SaveContactRequest
 public sealed record ContactRowProblem(int Row, string Message);
 
 /// <param name="Added">Contacts that were new.</param>
-/// <param name="Updated">Contacts whose UID was already there.</param>
+/// <param name="Updated">Contacts that were already there: the same email address, or without one the same name and mobile number.</param>
 /// <param name="Rejected">Rows that were not imported.</param>
 /// <param name="Problems">Why, for the first of the rejected rows.</param>
 public sealed record ContactImportResponse(int Added, int Updated, int Rejected, IReadOnlyList<ContactRowProblem> Problems);

@@ -70,7 +70,7 @@ describe('the lists in the page match the server', () => {
     const nodeTypes = [...source.matchAll(/^\s*\["([A-Za-z]+)"\]\s*=/gm)].map((match) => match[1] ?? '');
     expect(nodeTypes.length).toBeGreaterThan(0);
     expect([...NODE_TYPES].sort()).toEqual([...nodeTypes].sort());
-    expect([...MARK_TYPES]).toEqual(/MarkTypes\s*=\s*\[([^\]]+)\]/.exec(source)?.[1]?.match(/"([A-Za-z]+)"/g)?.map((quoted) => quoted.replaceAll('"', '')));
+    expect([...MARK_TYPES]).toEqual(/(?<![A-Za-z])MarkTypes\s*=\s*\[([^\]]+)\]/.exec(source)?.[1]?.match(/"([A-Za-z]+)"/g)?.map((quoted) => quoted.replaceAll('"', '')));
   });
   it('the limits of every platform', () => {
     const source = readRepositoryFile('src/Platform.Content/Features/Publishing/PlatformRules.cs');

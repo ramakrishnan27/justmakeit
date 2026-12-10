@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { campaignsApi, type Campaign, type CampaignsApi } from '@/api/campaigns';
 import { useApi } from '@/session/SessionContext';
 
-/** The campaign and contact endpoints, made from the session's API client. The same object for the life of the page. */
+/** The campaign endpoints, made from the session's API client. The same object for the life of the page. */
 export function useCampaignsApi(): CampaignsApi {
   const api = useApi();
   return useMemo(() => campaignsApi(api), [api]);

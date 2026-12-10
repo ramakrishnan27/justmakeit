@@ -6,6 +6,7 @@ import {
   actionsOf,
   byDay,
   canDrag,
+  cancelLabel,
   droppedAt,
   entriesLabel,
   entryStatusLabel,
@@ -18,7 +19,7 @@ import {
   statusChipOf,
   type CalendarAbilities,
 } from './calendarItems';
-import { addDays, addMonths, dayKey, isDayKey, monthGrid, rangeOf, weekDays, weekStart } from './dates';
+import { addDays, addMonths, dayKey, isDayKey, monthGrid, rangeOf, startTime, weekDays, weekStart } from './dates';
 
 const at = (day: number, hour = 9, minute = 0) => new Date(2030, 2, day, hour, minute).toISOString();
 
@@ -96,6 +97,17 @@ describe('days', () => {
       // Every week of the month is inside the grid, so one read serves the week view too.
       expect(grid, first).toEqual(expect.arrayContaining(weekDays(first)));
     }
+  });
+
+  it('starts something new at the hour asked for while it is to come, otherwise at nine or the next hour', () => {
+    const noon = new Date(2030, 2, 5, 12, 30);
+
+    expect(startTime('2030-03-06', noon)).toBe('09:00');
+    expect(startTime('2030-03-06', noon, 7)).toBe('07:00');
+    expect(startTime('2030-03-05', noon)).toBe('13:00');
+    expect(startTime('2030-03-05', noon, 18)).toBe('18:00');
+    expect(startTime('2030-03-05', noon, 12)).toBe('13:00');
+    expect(startTime('2030-03-05', new Date(2030, 2, 5, 23, 10))).toBe('23:59');
   });
 
   it('covers the grid from the first midnight to the one after the last day', () => {
@@ -255,6 +267,13 @@ describe('email campaigns on the calendar', () => {
     expect(moveKindOf(entry('failed'), may(publisher))).toBeNull();
     expect(actionsOf(entry('draft'), may(reader))).toEqual(['edit', 'duplicate', 'delete']);
     expect(actionsOf(entry('scheduled'), may(reader))).toEqual(['duplicate', 'unschedule']);
+    // Back to draft also stops a send and resets a failed one; what has been sent stays.
+    expect(actionsOf(entry('sending'), may(reader))).toEqual(['duplicate', 'unschedule']);
+    expect(actionsOf(entry('failed'), may(reader))).toEqual(['duplicate', 'unschedule']);
+    expect(actionsOf(entry('sent'), may(reader))).toEqual(['duplicate']);
+    expect(cancelLabel(entry('sending'))).toBe('Stop sending');
+    expect(cancelLabel(entry('failed'), 'Cancel schedule')).toBe('Back to draft');
+    expect(cancelLabel(entry('scheduled'), 'Cancel schedule')).toBe('Cancel schedule');
   });
 
   it('can only be read, taken back or deleted while Email is not enabled', () => {

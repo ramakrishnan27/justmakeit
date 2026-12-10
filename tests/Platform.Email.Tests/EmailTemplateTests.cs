@@ -196,11 +196,26 @@ public sealed class EmailTemplateRulesTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void TheNameAndTheSubject_AreRequired(string? value)
+    public void TheNameIsRequired_AndSoIsTheSubjectWhenThereIsNoNameToUse(string? value)
     {
         Assert.Contains("name", Check(Request(name: value)).Errors.Keys);
-        Assert.Contains("subject", Check(Request(subject: value)).Errors.Keys);
+        Assert.Contains("subject", Check(Request(name: value, subject: value)).Errors.Keys);
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void ABlankSubject_IsTheNameOfTheTemplate(string? value)
+    {
+        var (values, errors) = Check(Request(name: " Spring sale ", subject: value));
+
+        Assert.Empty(errors);
+        Assert.Equal("Spring sale", values!.Subject);
+    }
+
+    [Fact]
+    public void ASubjectThatWasWritten_IsKept() => Assert.Equal("Offer", Check(Request(name: "Spring sale", subject: "Offer")).Values!.Subject);
 
     [Theory]
     [InlineData("Offer\r\nBcc: someone@example.com")]
@@ -303,13 +318,23 @@ public sealed class EmailTemplateServiceTests
     private static readonly CancellationToken Ct = CancellationToken.None;
 
     private readonly IEmailTemplateRepository _repository = Substitute.For<IEmailTemplateRepository>();
+    private readonly IEmailImageRepository _images = NoImages();
+    private readonly IEmailLayoutRepository _layouts = Substitute.For<IEmailLayoutRepository>();
+
     private readonly TenantContext _tenant = new();
     private readonly EmailTemplateService _service;
     private readonly List<(Guid Workspace, Guid Id, EmailTemplateValues Values)> _inserted = [];
 
+    private static IEmailImageRepository NoImages()
+    {
+        var images = Substitute.For<IEmailImageRepository>();
+        images.LoadAsync(default, default, default!, default).ReturnsForAnyArgs([]);
+        return images;
+    }
+
     public EmailTemplateServiceTests()
     {
-        _service = new EmailTemplateService(_repository, _tenant, NullLogger<EmailTemplateService>.Instance);
+        _service = new EmailTemplateService(_repository, _images, _layouts, _tenant, NullLogger<EmailTemplateService>.Instance);
         SignIn(PermissionKeys.EmailTemplatesView, PermissionKeys.EmailTemplatesManage);
 
         _repository.WorkspaceExistsAsync(default, default, default, default).ReturnsForAnyArgs(true);
@@ -545,7 +570,7 @@ public sealed class EmailTemplateServiceTests
     public async Task NothingWrittenInATemplate_IsLogged()
     {
         var logger = new CapturingLogger();
-        var service = new EmailTemplateService(_repository, _tenant, logger);
+        var service = new EmailTemplateService(_repository, _images, _layouts, _tenant, logger);
 
         await service.CreateAsync(new SaveEmailTemplateRequest
         {
@@ -590,6 +615,8 @@ public sealed class EmailTemplateControllerTests
         {
             ["GET "] = PermissionKeys.EmailTemplatesView,
             ["GET {id:guid}"] = PermissionKeys.EmailTemplatesView,
+            ["GET {id:guid}/layout"] = PermissionKeys.EmailTemplatesView,
+            ["PUT {id:guid}/layout"] = PermissionKeys.EmailTemplatesManage,
             ["GET {id:guid}/preview"] = PermissionKeys.EmailTemplatesView,
             ["POST "] = PermissionKeys.EmailTemplatesManage,
             ["PUT {id:guid}"] = PermissionKeys.EmailTemplatesManage,
@@ -619,7 +646,7 @@ public sealed class EmailTemplateControllerTests
     {
         var templates = Substitute.For<IEmailTemplateService>();
         templates.PreviewAsync(default, default).ReturnsForAnyArgs("<!DOCTYPE html><p>hi</p>");
-        var controller = new EmailTemplatesController(templates) { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
+        var controller = new EmailTemplatesController(templates, Substitute.For<IEmailLayoutService>()) { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
 
         var result = Assert.IsType<ContentResult>(await controller.Preview(Guid.NewGuid(), CancellationToken.None));
 

@@ -19,8 +19,14 @@ public static class EmailRenderer
 
     /// <param name="unsubscribeUrl">When sending: a line with this link is added under the message.</param>
     /// <param name="senderName">Who the recipient is told the email is from.</param>
+    /// <param name="trackLink">When tracking: what to write instead of each web address of the message (see <see cref="WebLinks"/>).
+    /// The unsubscribe link is never replaced.</param>
+    /// <param name="openPixelUrl">When tracking: the address of the invisible picture that tells the email was opened.</param>
+    /// <param name="imageSource">What to write as the address of a picture of the message, by its id: a data: address for the preview, a
+    /// cid: address when sending. Null, or null for one id, and that picture is left out.</param>
     public static string ToHtml(
-        string subject, string previewText, JsonElement bodyDoc, string? unsubscribeUrl = null, string? senderName = null)
+        string subject, string previewText, JsonElement bodyDoc, string? unsubscribeUrl = null, string? senderName = null,
+        Func<string, string>? trackLink = null, string? openPixelUrl = null, Func<Guid, string?>? imageSource = null)
     {
         var html = new StringBuilder(4096);
         html.Append("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n")
@@ -39,7 +45,21 @@ public static class EmailRenderer
             .Append("<table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" style=\"width:100%;max-width:600px;background:#ffffff;border-radius:8px;\">\n")
             .Append("<tr><td style=\"padding:32px 24px;text-align:left;overflow-wrap:anywhere;").Append(TextStyle).Append("\">\n");
 
-        Children(html, bodyDoc, depth: 0, insideItem: false);
+        var start = html.Length;
+        Children(html, bodyDoc, 0, false, imageSource);
+        if (trackLink is not null)
+        {
+            // Only the message the person wrote, and only its web addresses: each is swapped for the tracked one.
+            var message = html.ToString(start, html.Length - start);
+            foreach (var link in WebLinks(bodyDoc))
+            {
+                message = message.Replace(
+                    $"<a href=\"{Encode(link)}\"", $"<a href=\"{Encode(trackLink(link))}\"", StringComparison.Ordinal);
+            }
+
+            html.Length = start;
+            html.Append(message);
+        }
 
         html.Append("\n</td></tr>\n</table>\n");
         if (unsubscribeUrl is not null)
@@ -50,13 +70,85 @@ public static class EmailRenderer
                 .Append("\" style=\"color:#55595f;text-decoration:underline;\">Unsubscribe</a></p>\n");
         }
 
-        html.Append("</td></tr>\n</table>\n</body>\n</html>\n");
+        html.Append("</td></tr>\n</table>\n");
+        if (openPixelUrl is not null)
+        {
+            html.Append("<img src=\"").Append(Encode(openPixelUrl))
+                .Append("\" width=\"1\" height=\"1\" alt=\"\" style=\"display:block;width:1px;height:1px;border:0;\">\n");
+        }
+
+        html.Append("</body>\n</html>\n");
         return html.ToString();
     }
 
+    /// <summary>The web addresses (http and https, not mail addresses) of the links in a document, each once.</summary>
+    public static IReadOnlyList<string> WebLinks(JsonElement bodyDoc)
+    {
+        var found = new List<string>();
+        Collect(bodyDoc, 0);
+        return found;
+
+        void Collect(JsonElement node, int depth)
+        {
+            if (depth > RichTextDocument.MaxDepth + 1 || node.ValueKind != JsonValueKind.Object)
+            {
+                return;
+            }
+
+            if (node.TryGetProperty("marks", out var marks) && marks.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var mark in marks.EnumerateArray())
+                {
+                    if (LinkOf(mark) is { } href && RichTextDocument.IsSafeLink(href)
+                        && href.StartsWith("http", StringComparison.OrdinalIgnoreCase) && !found.Contains(href))
+                    {
+                        found.Add(href);
+                    }
+                }
+            }
+
+            if (ButtonOf(node) is { } button && RichTextDocument.IsSafeLink(button.Href)
+                && button.Href.StartsWith("http", StringComparison.OrdinalIgnoreCase) && !found.Contains(button.Href))
+            {
+                found.Add(button.Href);
+            }
+
+            if (node.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var child in content.EnumerateArray())
+                {
+                    Collect(child, depth + 1);
+                }
+            }
+        }
+    }
+
+    private static string? LinkOf(JsonElement mark) =>
+        mark.ValueKind == JsonValueKind.Object && mark.TryGetProperty("type", out var type) && type.GetString() == "link"
+        && mark.TryGetProperty("attrs", out var attrs) && attrs.ValueKind == JsonValueKind.Object
+        && attrs.TryGetProperty("href", out var address) && address.ValueKind == JsonValueKind.String
+            ? address.GetString()
+            : null;
+
+    private static (string Label, string Href)? ButtonOf(JsonElement node) =>
+        node.ValueKind == JsonValueKind.Object && node.TryGetProperty("type", out var type) && type.GetString() == RichTextDocument.EmailButton
+        && node.TryGetProperty("attrs", out var attrs) && attrs.ValueKind == JsonValueKind.Object
+        && attrs.TryGetProperty("label", out var label) && label.ValueKind == JsonValueKind.String
+        && attrs.TryGetProperty("href", out var href) && href.ValueKind == JsonValueKind.String
+            ? (label.GetString()!, href.GetString()!)
+            : null;
+
+    /// <summary>The alignment of a block, as a style: only the three the editor offers, whatever the document says.</summary>
+    private static string Align(JsonElement node) =>
+        node.TryGetProperty("attrs", out var attrs) && attrs.ValueKind == JsonValueKind.Object
+        && attrs.TryGetProperty("textAlign", out var value) && value.ValueKind == JsonValueKind.String
+        && value.GetString() is { } align && RichTextDocument.Alignments.Contains(align)
+            ? $"text-align:{align};"
+            : string.Empty;
+
     private static string Encode(string text) => WebUtility.HtmlEncode(text);
 
-    private static void Children(StringBuilder html, JsonElement node, int depth, bool insideItem)
+    private static void Children(StringBuilder html, JsonElement node, int depth, bool insideItem, Func<Guid, string?>? images)
     {
         // The validator refuses anything deeper; this is only so that a bad document can never recurse without end.
         if (depth > RichTextDocument.MaxDepth || node.ValueKind != JsonValueKind.Object
@@ -67,11 +159,11 @@ public static class EmailRenderer
 
         foreach (var child in content.EnumerateArray())
         {
-            Node(html, child, depth + 1, insideItem);
+            Node(html, child, depth + 1, insideItem, images);
         }
     }
 
-    private static void Node(StringBuilder html, JsonElement node, int depth, bool insideItem)
+    private static void Node(StringBuilder html, JsonElement node, int depth, bool insideItem, Func<Guid, string?>? images)
     {
         if (node.ValueKind != JsonValueKind.Object || !node.TryGetProperty("type", out var typeProperty))
         {
@@ -84,9 +176,9 @@ public static class EmailRenderer
         switch (typeProperty.GetString())
         {
             case "paragraph":
-                html.Append("<p style=\"").Append(space).Append("\">");
+                html.Append("<p style=\"").Append(space).Append(Align(node)).Append("\">");
                 var before = html.Length;
-                Children(html, node, depth, insideItem);
+                Children(html, node, depth, insideItem, images);
                 if (html.Length == before)
                 {
                     html.Append("&nbsp;"); // an empty line stays a line
@@ -98,14 +190,14 @@ public static class EmailRenderer
             case "heading":
                 var level = Math.Clamp(Number(node, "level", 1), 1, 3);
                 var size = level == 1 ? "24px" : level == 2 ? "20px" : "17px";
-                html.Append("<h").Append(level).Append(" style=\"").Append(BlockSpace).Append("font-size:").Append(size).Append(";line-height:1.3;\">");
-                Children(html, node, depth, insideItem);
+                html.Append("<h").Append(level).Append(" style=\"").Append(BlockSpace).Append("font-size:").Append(size).Append(";line-height:1.3;").Append(Align(node)).Append("\">");
+                Children(html, node, depth, insideItem, images);
                 html.Append("</h").Append(level).Append('>');
                 break;
 
             case "bulletList":
                 html.Append("<ul style=\"").Append(space).Append("padding-left:24px;\">");
-                Children(html, node, depth, insideItem);
+                Children(html, node, depth, insideItem, images);
                 html.Append("</ul>");
                 break;
 
@@ -118,24 +210,44 @@ public static class EmailRenderer
                 }
 
                 html.Append(" style=\"").Append(space).Append("padding-left:24px;\">");
-                Children(html, node, depth, insideItem);
+                Children(html, node, depth, insideItem, images);
                 html.Append("</ol>");
                 break;
 
             case "listItem":
                 html.Append("<li style=\"margin:0 0 4px;\">");
-                Children(html, node, depth, insideItem: true);
+                Children(html, node, depth, true, images);
                 html.Append("</li>");
                 break;
 
             case "blockquote":
                 html.Append("<blockquote style=\"").Append(BlockSpace).Append("padding:0 0 0 12px;border-left:3px solid #c9cbc4;color:#55595f;\">");
-                Children(html, node, depth, insideItem);
+                Children(html, node, depth, insideItem, images);
                 html.Append("</blockquote>");
                 break;
 
             case "hardBreak":
                 html.Append("<br>");
+                break;
+
+            case "emailButton" when ButtonOf(node) is { } button && RichTextDocument.IsSafeLink(button.Href):
+                // A table, not a styled link alone: mail clients that ignore padding on a link still show a button.
+                var align = Align(node) is { Length: > 0 } style ? style["text-align:".Length..^1] : "left";
+                html.Append("<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" align=\"").Append(align)
+                    .Append("\" style=\"margin:0 0 16px;\"><tr><td bgcolor=\"#1f7a55\" style=\"background:#1f7a55;border-radius:6px;\">")
+                    .Append("<a href=\"").Append(Encode(button.Href))
+                    .Append("\" target=\"_blank\" rel=\"noopener noreferrer\" style=\"display:inline-block;padding:12px 24px;color:#ffffff;")
+                    .Append("font-weight:bold;text-decoration:none;border-radius:6px;\">").Append(Encode(button.Label.Trim()))
+                    .Append("</a></td></tr></table>");
+                break;
+
+            case "emailImage" when ImageOf(node) is { } image && images?.Invoke(image.Id) is { } source:
+                // Centred or right-aligned by the block around it: mail clients honour that where they ignore a style on the picture.
+                var imageAlign = Align(node) is { Length: > 0 } alignStyle ? alignStyle : "text-align:left;";
+                html.Append("<div style=\"margin:0 0 16px;").Append(imageAlign).Append("line-height:0;\"><img src=\"").Append(Encode(source))
+                    .Append("\" alt=\"").Append(Encode(image.Alt)).Append("\" width=\"").Append(image.Width)
+                    .Append("\" style=\"display:inline-block;width:").Append(image.Width)
+                    .Append("px;max-width:100%;height:auto;border:0;outline:none;text-decoration:none;\"></div>");
                 break;
 
             case "text":
@@ -144,11 +256,36 @@ public static class EmailRenderer
         }
     }
 
+    /// <summary>The widths of a picture, in pixels, by the sizes the editor offers. The email is 600 wide with its padding.</summary>
+    private static int WidthOf(string? size) => size switch { "small" => 160, "large" => 552, _ => 320 };
+
+    private static (Guid Id, string Alt, int Width)? ImageOf(JsonElement node)
+    {
+        if (!node.TryGetProperty("attrs", out var attrs) || attrs.ValueKind != JsonValueKind.Object
+            || !attrs.TryGetProperty("imageId", out var id) || id.ValueKind != JsonValueKind.String
+            || !Guid.TryParseExact(id.GetString(), "D", out var imageId))
+        {
+            return null;
+        }
+
+        var alt = attrs.TryGetProperty("alt", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString()! : string.Empty;
+        var size = Choice(node, "size", RichTextDocument.ImageSizes);
+        return (imageId, alt, WidthOf(size));
+    }
+
     private static int Number(JsonElement node, string name, int fallback) =>
         node.TryGetProperty("attrs", out var attrs) && attrs.ValueKind == JsonValueKind.Object
         && attrs.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number)
             ? number
             : fallback;
+
+    /// <summary>A setting of a mark, only when it is one of the values the editor offers; anything else is not written.</summary>
+    private static string? Choice(JsonElement mark, string name, IReadOnlyList<string> allowed) =>
+        mark.TryGetProperty("attrs", out var attrs) && attrs.ValueKind == JsonValueKind.Object
+        && attrs.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+        && value.GetString() is { } chosen && allowed.Contains(chosen)
+            ? chosen
+            : null;
 
     private static void Text(StringBuilder html, JsonElement node)
     {
@@ -175,6 +312,15 @@ public static class EmailRenderer
                     case "underline":
                         html.Append("<u>");
                         closing.Push("</u>");
+                        break;
+                    case "textColor" when Choice(mark, "color", RichTextDocument.TextColors) is { } color:
+                        html.Append("<span style=\"color:").Append(color).Append(";\">");
+                        closing.Push("</span>");
+                        break;
+                    case "fontSize" when Choice(mark, "size", RichTextDocument.FontSizes) is { } size:
+                        html.Append("<span style=\"font-size:").Append(size == "small" ? "13px" : size == "large" ? "20px" : "28px")
+                            .Append(";line-height:1.3;\">");
+                        closing.Push("</span>");
                         break;
                     case "link":
                         var href = mark.TryGetProperty("attrs", out var attrs) && attrs.ValueKind == JsonValueKind.Object

@@ -23,14 +23,16 @@ public static class EmailTemplateRules
     public static EmailTemplateValues? Check(SaveEmailTemplateRequest request, ValidationErrors errors)
     {
         var name = Line(request.Name, "name", "Name", MaxName, required: true, errors);
-        var subject = Line(request.Subject, "subject", "Subject", MaxSubject, required: true, errors);
+        // The subject may be left empty: the name is used, as for the Site admin's designs.
+        var subject = Line(string.IsNullOrWhiteSpace(request.Subject) ? request.Name : request.Subject, "subject", "Subject", MaxSubject, required: true, errors);
         var previewText = Line(request.PreviewText, "previewText", "Preview text", MaxPreviewText, required: false, errors);
         var (document, text) = Body(request.BodyDoc, errors);
 
         return errors.Any ? null : new EmailTemplateValues(name!, subject!, previewText!, document!, text!);
     }
 
-    private static string? Line(string? value, string field, string label, int max, bool required, ValidationErrors errors)
+    /// <summary>One trimmed line without control characters (shared with the library designs).</summary>
+    internal static string? Line(string? value, string field, string label, int max, bool required, ValidationErrors errors)
     {
         var trimmed = value?.Trim() ?? string.Empty;
         if (required && trimmed.Length == 0)
@@ -54,7 +56,8 @@ public static class EmailTemplateRules
         return trimmed;
     }
 
-    private static (string? Document, string? Text) Body(JsonElement? document, ValidationErrors errors)
+    /// <summary>The checked document and its plain text (shared with the library designs).</summary>
+    internal static (string? Document, string? Text) Body(JsonElement? document, ValidationErrors errors)
     {
         if (document is null || document.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
         {
@@ -63,7 +66,7 @@ public static class EmailTemplateRules
         }
 
         var documentErrors = new ValidationErrors();
-        RichTextDocument.Validate(document, "bodyDoc", documentErrors);
+        RichTextDocument.Validate(document, "bodyDoc", documentErrors, email: true);
         if (documentErrors.Any)
         {
             foreach (var message in documentErrors.ToDictionary()["bodyDoc"])

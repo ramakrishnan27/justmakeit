@@ -16,14 +16,18 @@ namespace Platform.Email.Services;
 /// <item>A problem with the settings (password, sender, encryption) stops the campaign at once, rather than failing every recipient.</item>
 /// <item>A server that cannot be reached, or asks to try later, is tried again a few times.</item>
 /// <item>A recipient the server refuses for good is failed and the rest go on.</item>
+/// <item>Opens and clicks are tracked only when recipients can reach this server (<see cref="TrackingAddress.IsPublic"/>);
+/// otherwise the email goes out with its links as written.</item>
 /// </list>
 /// Addresses, names, subjects and bodies are never logged: only ids and codes.
 /// </summary>
 public sealed class CampaignSender(
     ICampaignSendRepository repository,
+    IEmailImageRepository images,
     ISmtpTransport transport,
     ISmtpPasswordProtector protector,
     IUnsubscribeTokens tokens,
+    ITrackingTokens tracking,
     IOptions<EmailOptions> options,
     ILogger<CampaignSender> logger) : ICampaignSender
 {
@@ -114,6 +118,14 @@ public sealed class CampaignSender(
         await repository.FailInterruptedAsync(agencyId, campaignId, Interrupted, cancellationToken);
 
         using var document = JsonDocument.Parse(job.BodyDoc);
+        var track = TrackingAddress.IsPublic(baseUrl);
+        var links = track
+            ? await repository.EnsureLinksAsync(
+                agencyId, campaignId, job.WorkspaceId, EmailRenderer.WebLinks(document.RootElement), cancellationToken)
+            : null;
+        // The pictures of the message travel inside it: loaded once for all the recipients of this call. A picture that cannot be
+        // found is left out of the email, which goes on without it.
+        var pictures = await images.LoadAsync(agencyId, null, EmailImageRules.References(document.RootElement), cancellationToken);
         var sent = 0;
         for (var i = 0; i < share; i++)
         {
@@ -124,7 +136,19 @@ public sealed class CampaignSender(
             }
 
             var unsubscribe = $"{baseUrl}/u/{tokens.Create(agencyId, delivery.Id)}";
-            var message = Compose(job, document.RootElement, hosting, delivery, unsubscribe);
+            Func<string, string>? trackLink = null;
+            string? pixel = null;
+            if (links is not null)
+            {
+                // Written down before the email leaves: an open can arrive at once.
+                await repository.MarkTrackedAsync(agencyId, delivery.Id, cancellationToken);
+                pixel = $"{baseUrl}/t/o/{tracking.Open(agencyId, delivery.Id)}";
+                trackLink = url => links.TryGetValue(url, out var linkId)
+                    ? $"{baseUrl}/t/c/{tracking.Click(agencyId, delivery.Id, linkId)}"
+                    : url;
+            }
+
+            var message = Compose(job, document.RootElement, hosting, delivery, unsubscribe, trackLink, pixel, pictures);
             var outcome = await transport.SendAsync(server, message, cancellationToken);
 
             // What happened is written down even while the application is stopping.
@@ -210,13 +234,17 @@ public sealed class CampaignSender(
     }
 
     private static SmtpMessage Compose(
-        SendJob job, JsonElement bodyDoc, SendingServer hosting, Delivery delivery, string unsubscribe) =>
+        SendJob job, JsonElement bodyDoc, SendingServer hosting, Delivery delivery, string unsubscribe,
+        Func<string, string>? trackLink, string? pixel, IReadOnlyList<EmailImageData> pictures) =>
         new(hosting.FromName, hosting.FromEmail, hosting.ReplyTo, delivery.Email, job.Subject,
             $"{job.BodyText.TrimEnd()}\n\n--\nYou are receiving this email from {hosting.FromName}.\nUnsubscribe: {unsubscribe}\n")
         {
             ToName = delivery.FullName,
-            HtmlBody = EmailRenderer.ToHtml(job.Subject, job.PreviewText, bodyDoc, unsubscribe, hosting.FromName),
-            UnsubscribeUrl = unsubscribe
+            HtmlBody = EmailRenderer.ToHtml(
+                job.Subject, job.PreviewText, bodyDoc, unsubscribe, hosting.FromName, trackLink, pixel,
+                imageSource: id => pictures.Any(p => p.Id == id) ? $"cid:{EmailImageRules.ContentId(id)}" : null),
+            UnsubscribeUrl = unsubscribe,
+            InlineImages = [.. pictures.Select(p => new SmtpInlineImage(EmailImageRules.ContentId(p.Id), p.ContentType, p.Data))]
         };
 
     private async Task StopAsync(ClaimedCampaign campaign, string problem, string? detail, CancellationToken cancellationToken)

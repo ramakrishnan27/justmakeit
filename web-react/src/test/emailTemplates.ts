@@ -4,6 +4,7 @@
 
 import type { Template } from '@/api/content';
 import type { EmailTemplate } from '@/api/emailTemplates';
+import type { Layout } from '@/features/admin/designStudio/sdk';
 import { PERMISSIONS } from '@/access/permissions';
 import { docFromText, plainText } from '@/features/content/richText/doc';
 import { contentServer } from './content';
@@ -38,6 +39,8 @@ export const emailPermissions = [
 
 export interface EmailServerOptions {
   templates?: EmailTemplate[];
+  /** The canvas of the templates that were drawn, by template id. A template with none was written as text. */
+  layouts?: Record<string, Layout>;
   /** The saved Content Studio templates. */
   saved?: Template[];
   workspaces?: Array<{ id: string; name: string; createdAt: string }>;
@@ -49,6 +52,10 @@ export interface EmailServerOptions {
 export interface EmailServer {
   routes: Record<string, Handler>;
   templates: EmailTemplate[];
+  /** The canvas kept for each drawn template, by id. */
+  layouts: Record<string, Layout>;
+  /** The pictures uploaded to /v1/email/images (the canvas editor uploads the picture of a drawn email). */
+  uploads: FormData[];
   /** Every request made to /v1/email/templates, as "METHOD path". */
   requests: string[];
   /** The JSON body of every request that had one. */
@@ -58,6 +65,7 @@ export interface EmailServer {
 export function emailServer(options: EmailServerOptions = {}, overrides: Record<string, Handler> = {}): EmailServer {
   const {
     templates = [],
+    layouts = {},
     saved = [],
     workspaces = [{ id: 'w1', name: 'Main', createdAt: '2026-03-05T10:30:00Z' }],
     emailEnabled = true,
@@ -66,7 +74,7 @@ export function emailServer(options: EmailServerOptions = {}, overrides: Record<
   } = options;
 
   const content = contentServer({ templates: saved, workspaces, permissions, member }, overrides);
-  const server: EmailServer = { routes: {}, templates: [...templates], requests: [], bodies: [] };
+  const server: EmailServer = { routes: {}, templates: [...templates], layouts: { ...layouts }, uploads: [], requests: [], bodies: [] };
   let counter = 0;
   const stamp = () => `2026-11-30T08:00:${String((counter += 1)).padStart(2, '0')}.0000000+00:00`;
 
@@ -163,6 +171,32 @@ export function emailServer(options: EmailServerOptions = {}, overrides: Record<
         record(call);
         const found = find(idOf(call));
         return found ? jsonResponse(200, found) : missing();
+      },
+    ],
+    [
+      /^POST \/v1\/email\/images$/,
+      (call) => {
+        server.requests.push('POST /v1/email/images');
+        server.uploads.push(call.init.body as FormData);
+        return jsonResponse(201, { id: `pic-${server.uploads.length}`, workspaceId: 'w1', contentType: 'image/png', size: 100 });
+      },
+    ],
+    [
+      /^GET \/v1\/email\/templates\/[^/?]+\/layout$/,
+      (call) => {
+        record(call);
+        return find(idOf(call)) ? jsonResponse(200, { layout: server.layouts[idOf(call)] ?? null }) : missing();
+      },
+    ],
+    [
+      /^PUT \/v1\/email\/templates\/[^/?]+\/layout$/,
+      (call) => {
+        const body = record(call);
+        if (!find(idOf(call))) {
+          return missing();
+        }
+        server.layouts[idOf(call)] = body.layout as Layout;
+        return new Response(null, { status: 204 });
       },
     ],
     [

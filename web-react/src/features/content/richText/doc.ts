@@ -55,6 +55,16 @@ export function isSafeLink(href: string | null | undefined): boolean {
   }
 }
 
+/** An address a person typed into the link box, made into one that can be linked: a bare "example.com" becomes https://example.com. */
+export function linkFromInput(raw: string): string | null {
+  const text = raw.trim();
+  if (text.length === 0) {
+    return null;
+  }
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`;
+  return isSafeLink(withScheme) ? withScheme : null;
+}
+
 const children = (node: RichNode): RichNode[] => (Array.isArray(node.content) ? node.content : []);
 
 function inline(node: RichNode): string {
@@ -98,6 +108,21 @@ function blocks(node: RichNode, out: string[]) {
     case 'orderedList':
       out.push(listLines(node, '').join('\n'));
       break;
+    case 'emailButton': {
+      // As on the server: an email's plain text keeps a button's label and where it leads.
+      const label = typeof node.attrs?.label === 'string' ? node.attrs.label.trim() : '';
+      const href = typeof node.attrs?.href === 'string' ? node.attrs.href : '';
+      if (label !== '' && href.trim() !== '') {
+        out.push(`${label}: ${href}`);
+      }
+      break;
+    }
+    case 'emailImage': {
+      // As on the server: a picture has no text, so its description (or the word) stands in for it.
+      const alt = typeof node.attrs?.alt === 'string' ? node.attrs.alt.trim() : '';
+      out.push(alt === '' ? '[Image]' : `[Image: ${alt}]`);
+      break;
+    }
     default:
       break;
   }

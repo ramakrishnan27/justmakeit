@@ -1,14 +1,14 @@
 import { useId, useState } from 'react';
-import { contactSampleUrl, type ContactImportResult } from '@/api/campaigns';
+import { contactSampleUrl, type ContactImportResult } from '@/api/contacts';
 import { Modal } from '@/components/ui/Modal';
 import { FormError } from '@/components/ui/Notice';
-import { contactFileProblem } from '@/lib/campaigns';
+import { contactFileProblem } from '@/lib/contacts';
 import { countLabel, formatNumber } from '@/lib/format';
 import { messageForCampaignError } from '@/lib/messages';
-import { useCampaignsApi } from './hooks';
+import { useContactsApi } from './hooks';
 
 /**
- * Uploads one CSV file of customers into the chosen product or client, then says what was added, what was updated and which rows were
+ * Imports one CSV file of customers into the chosen product or client, then says what was added, what was updated and which rows were
  * left out and why. Every row of the file belongs to that product or client.
  */
 export function UploadContactsDialog({
@@ -22,7 +22,7 @@ export function UploadContactsDialog({
   onImported: () => void;
   onClose: () => void;
 }) {
-  const api = useCampaignsApi();
+  const api = useContactsApi();
   const titleId = useId();
   const errorId = useId();
   const [file, setFile] = useState<File | null>(null);
@@ -43,7 +43,7 @@ export function UploadContactsDialog({
     setBusy(true);
     setError(null);
     try {
-      const done = await api.importContacts(workspaceId, file);
+      const done = await api.upload(workspaceId, file);
       setResult(done);
       if (done.added + done.updated > 0) {
         onImported();
@@ -57,7 +57,7 @@ export function UploadContactsDialog({
 
   return (
     <Modal titleId={titleId} onClose={onClose} dismissible={!busy} closeDisabled={busy}>
-      <h2 id={titleId}>Upload contacts</h2>
+      <h2 id={titleId}>Import contacts</h2>
       <p className="muted">
         Into <strong>{workspaceName}</strong>
       </p>
@@ -101,8 +101,9 @@ export function UploadContactsDialog({
           }}
         >
           <p className="small">
-            A CSV file with these columns, all filled in: UID, Customer Name, Customer Email, Mobile Number, Location, Product Name,
-            Client Name, Status (active, inactive or unsubscribed). A row whose UID is already here updates that contact.
+            A CSV file with a Customer Name column. You can also give Customer Email, Mobile Number, Location, Product Name, Client Name
+            and Status (active, inactive or unsubscribed). A row whose email address is already here updates that contact; without an
+            email address, the same name and mobile number do. An empty cell keeps what is stored.
           </p>
           <p>
             <a href={contactSampleUrl} download="contacts-sample.csv">

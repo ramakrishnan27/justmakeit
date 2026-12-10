@@ -1,22 +1,20 @@
 using System.Text.RegularExpressions;
-using Platform.Email.Models;
+using Platform.Contact.Models;
 using Platform.Helpers.Utilities;
 
-namespace Platform.Email.Services;
+namespace Platform.Contact.Services;
 
 /// <summary>
-/// The checks on one contact, the same for a row of an uploaded file and for the form that adds or edits one. Every value is
-/// required. The limits are the ones the table of <c>020_campaigns.sql</c> enforces.
+/// The checks on one contact, the same for a row of an uploaded file and for the form that adds or edits one. Only the name is
+/// required; anything else that is given has to be right. The limits are the ones the table of <c>020_campaigns.sql</c> enforces.
 /// </summary>
 public static partial class ContactRules
 {
-    public const int MaxUid = 100;
     public const int MaxText = 200;
 
     /// <summary>The values in the order they are checked: the name the API's field has, and the words a person reads.</summary>
     public static readonly IReadOnlyList<(string Field, string Label)> Fields =
     [
-        ("uid", "UID"),
         ("name", "Customer Name"),
         ("email", "Customer Email"),
         ("mobile", "Mobile Number"),
@@ -26,14 +24,19 @@ public static partial class ContactRules
         ("status", "Status")
     ];
 
+    private const int NameAt = 0;
+    private const int EmailAt = 1;
+    private const int MobileAt = 2;
+    private const int StatusAt = 6;
+
     /// <summary>
-    /// Checks and normalizes the eight values, given in the order of <see cref="Fields"/>. Each thing that is wrong is told to
+    /// Checks and normalizes the seven values, given in the order of <see cref="Fields"/>. Each thing that is wrong is told to
     /// <paramref name="problem"/> with the position of its field; the result is null when anything was.
     /// </summary>
     public static ContactValues? Check(IReadOnlyList<string?> sent, Action<int, string> problem)
     {
-        var values = new string[Fields.Count];
-        var usable = new bool[Fields.Count];
+        // Null where nothing was given, or what was given cannot be used.
+        var values = new string?[Fields.Count];
         var wrong = false;
 
         void Report(int field, string message)
@@ -44,48 +47,54 @@ public static partial class ContactRules
 
         for (var i = 0; i < values.Length; i++)
         {
-            values[i] = sent[i]?.Trim() ?? string.Empty;
-            var max = i == 0 ? MaxUid : MaxText;
+            var value = sent[i]?.Trim() ?? string.Empty;
 
-            if (values[i].Length == 0)
+            if (value.Length == 0)
             {
-                Report(i, $"{Fields[i].Label} is empty.");
+                if (i == NameAt)
+                {
+                    Report(i, $"{Fields[i].Label} is empty.");
+                }
             }
-            else if (values[i].Length > max)
+            else if (value.Length > MaxText)
             {
-                Report(i, $"{Fields[i].Label} is longer than {max} characters.");
+                Report(i, $"{Fields[i].Label} is longer than {MaxText} characters.");
             }
-            else if (values[i].Any(char.IsControl))
+            else if (value.Any(char.IsControl))
             {
                 Report(i, $"{Fields[i].Label} must be on one line.");
             }
             else
             {
-                usable[i] = true;
+                values[i] = value;
             }
         }
 
         string? email = null;
-        if (usable[2] && !EmailAddressHelper.TryNormalize(values[2], out email))
+        if (values[EmailAt] is { } address && !EmailAddressHelper.TryNormalize(address, out email))
         {
-            Report(2, "Customer Email is not an email address.");
+            Report(EmailAt, "Customer Email is not an email address.");
         }
 
-        var mobile = MobilePunctuation().Replace(values[3], string.Empty);
-        if (usable[3] && !Mobile().IsMatch(mobile))
+        string? mobile = null;
+        if (values[MobileAt] is { } number)
         {
-            Report(3, "Mobile Number is not a phone number of 7 to 15 digits. If a spreadsheet shows it like 9.19E+11, format the column as text.");
+            mobile = MobilePunctuation().Replace(number, string.Empty);
+            if (!Mobile().IsMatch(mobile))
+            {
+                Report(MobileAt, "Mobile Number is not a phone number of 7 to 15 digits. If a spreadsheet shows it like 9.19E+11, format the column as text.");
+            }
         }
 
-        var status = values[7].ToLowerInvariant();
-        if (usable[7] && !CampaignValues.ContactStatuses.Contains(status))
+        var status = values[StatusAt]?.ToLowerInvariant();
+        if (status is not null && !ContactStatuses.All.Contains(status))
         {
-            Report(7, "Status must be active, inactive or unsubscribed.");
+            Report(StatusAt, "Status must be active, inactive or unsubscribed.");
         }
 
         return wrong
             ? null
-            : new ContactValues(values[0], values[1], email!, mobile, values[4], values[5], values[6], status);
+            : new ContactValues(values[NameAt]!, email, mobile, values[3], values[4], values[5], status);
     }
 
     [GeneratedRegex(@"[\s\-().]")]

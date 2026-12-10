@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Platform.Email.DTOs;
 using Platform.Email.Interfaces;
+using Platform.Email.Services;
 using Platform.Helpers.Constants;
 
 namespace Platform.Email.Controllers;
@@ -15,7 +16,7 @@ namespace Platform.Email.Controllers;
 [Route("v1/campaigns")]
 [Produces("application/json")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class CampaignsController(ICampaignService campaigns) : ControllerBase
+public sealed class CampaignsController(ICampaignService campaigns, IEmailLayoutService layouts) : ControllerBase
 {
     [HttpGet]
     [Authorize(Policy = PolicyNames.PermissionPrefix + PermissionKeys.CampaignsView)]
@@ -69,6 +70,15 @@ public sealed class CampaignsController(ICampaignService campaigns) : Controller
     public async Task<IActionResult> Get(Guid id, CancellationToken cancellationToken) =>
         Ok(await campaigns.GetAsync(id, cancellationToken));
 
+    /// <summary>Who the campaign was sent to and what they did. It names the recipients, so it needs both permissions.</summary>
+    [HttpGet("{id:guid}/log")]
+    [Authorize(Policy = PolicyNames.PermissionPrefix + PermissionKeys.CampaignsView)]
+    [Authorize(Policy = PolicyNames.PermissionPrefix + PermissionKeys.ContactsView)]
+    [ProducesResponseType<CampaignLogResponse>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> Log(
+        Guid id, [FromQuery] CampaignLogQuery query, [FromServices] ICampaignLogService log, CancellationToken cancellationToken) =>
+        Ok(await log.GetAsync(id, query, cancellationToken));
+
     [HttpPost]
     [Authorize(Policy = PolicyNames.PermissionPrefix + PermissionKeys.CampaignsCreate)]
     [ProducesResponseType<CampaignResponse>(StatusCodes.Status201Created)]
@@ -113,6 +123,23 @@ public sealed class CampaignsController(ICampaignService campaigns) : Controller
     [ProducesResponseType<CampaignResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Unschedule(Guid id, CancellationToken cancellationToken) =>
         Ok(await campaigns.UnscheduleAsync(id, cancellationToken));
+
+    /// <summary>The canvas of a campaign drawn with the canvas editor, to open again. <c>layout</c> is null for one written as text.</summary>
+    [HttpGet("{id:guid}/layout")]
+    [Authorize(Policy = PolicyNames.PermissionPrefix + PermissionKeys.CampaignsView)]
+    [ProducesResponseType<EmailLayoutResponse>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetLayout(Guid id, CancellationToken cancellationToken) =>
+        Ok(await layouts.GetCampaignLayoutAsync(id, cancellationToken));
+
+    [HttpPut("{id:guid}/layout")]
+    [Authorize(Policy = PolicyNames.PermissionPrefix + PermissionKeys.CampaignsCreate)]
+    [RequestSizeLimit(EmailLibraryRules.MaxLayoutRequestBytes)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> SaveLayout(Guid id, [FromBody] SaveEmailLayoutRequest request, CancellationToken cancellationToken)
+    {
+        await layouts.SaveCampaignLayoutAsync(id, request, cancellationToken);
+        return NoContent();
+    }
 
     [HttpGet("{id:guid}/preview")]
     [Authorize(Policy = PolicyNames.PermissionPrefix + PermissionKeys.CampaignsView)]

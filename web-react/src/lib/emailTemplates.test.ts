@@ -22,9 +22,11 @@ describe('an email draft', () => {
 
     expect(emailDraftProblems(draft)).toEqual({
       name: 'Name is required.',
-      subject: 'Subject is required.',
       bodyDoc: 'Write the email before saving.',
     });
+    // The subject may stay empty (the server uses the name); a drawn email has no message until its canvas is drawn at save.
+    expect(emailDraftProblems(draft, { canvas: true })).toEqual({ name: 'Name is required.' });
+    expect(emailDraftProblems({ ...draft, name: 'News' }, { canvas: true })).toEqual({});
     expect(wouldReplace(draft)).toBe(false);
     expect(emailDraftsEqual(draft, newEmailDraft('w1'))).toBe(true);
   });

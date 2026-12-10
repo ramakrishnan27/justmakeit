@@ -3,7 +3,10 @@ using Npgsql;
 
 namespace Platform.Email.Repositories;
 
-/// <summary>The SQL that campaigns and contacts share.</summary>
+/// <summary>
+/// The SQL of campaigns that is used in several places. It reads the <c>contacts</c> table, which Platform.Contact writes: a change
+/// to that table's columns or statuses has to be made here (and in CampaignRepository and CampaignSendRepository) too.
+/// </summary>
 internal static class CampaignSql
 {
     /// <summary>
@@ -32,11 +35,12 @@ internal static class CampaignSql
         AND NOT EXISTS (SELECT 1 FROM email_suppressions x WHERE x.workspace_id = c.workspace_id AND x.email = c.email)
         """;
 
-    // The one definition of who a campaign is for: the active contacts of the workspace that match every list of the audience that is
-    // not empty, never an address that is unsubscribed on any row of that workspace or unsubscribed by a link.
+    // The one definition of who a campaign is for: the active contacts of the workspace that have an email address and match every
+    // list of the audience that is not empty, never an address that is unsubscribed on any row of that workspace or unsubscribed by
+    // a link.
     private static string Audience(string workspace, string audience) =>
         $"""
-        c.workspace_id = {workspace} AND c.status = 'active'
+        c.workspace_id = {workspace} AND c.status = 'active' AND c.email IS NOT NULL
             AND {Matches("c.location", audience, "locations")}
             AND {Matches("c.product_name", audience, "productNames")}
             AND {Matches("c.client_name", audience, "clientNames")}

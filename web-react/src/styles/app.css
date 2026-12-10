@@ -1227,6 +1227,9 @@ label.grant { display: flex; align-items: center; gap: 10px; min-height: var(--c
 .content-title:hover { text-decoration: underline; }
 .content-excerpt { color: var(--muted); font-size: 0.9375rem; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .status-detail { color: var(--muted); font-size: 0.8125rem; }
+.engagement-link { display: inline-block; color: var(--primary); text-decoration: underline; }
+.engagement-link:hover { text-decoration: none; }
+.nowrap { white-space: nowrap; }
 .platform-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .platform-list li { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--surface-2); color: var(--text); }
 .platform-icon { width: 18px; height: 18px; }
@@ -1413,6 +1416,16 @@ label.grant { display: flex; align-items: center; gap: 10px; min-height: var(--c
 .cta-row { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; }
 .cta-row legend { padding: 0 6px; font-weight: 600; }
 
+/* The gallery of designs a new email template can start from. */
+.design-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 16px; margin: 0 0 16px; }
+.design-controls .field { min-width: 14rem; margin: 0; }
+.design-grid { list-style: none; margin: 0 0 16px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 12px; }
+.design-card { display: flex; flex-direction: column; gap: 8px; padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; min-width: 0; }
+.design-card-blank { border-style: dashed; }
+.design-mark { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--surface-2); color: var(--primary); }
+.design-name { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.design-description, .design-subject { margin: 0; overflow-wrap: anywhere; }
+.design-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 4px; }
 .device-toggle { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 10px; overflow: hidden; }
 .device-toggle button { min-height: 36px; padding: 0 12px; border: 0; background: var(--surface); color: var(--text); font: inherit; font-size: 0.875rem; font-weight: 600; cursor: pointer; }
 .device-toggle button[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); }
@@ -1753,29 +1766,22 @@ label.check-line { display: flex; align-items: center; gap: 10px; min-height: va
   color: var(--text);
   font: inherit; font-size: var(--control-text);
 }
-.cal-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: var(--control);
-  padding: 0 14px;
-  border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit; font-size: var(--control-text);
-  cursor: pointer;
-}
-.cal-pill .icon { width: 18px; height: 18px; }
-.cal-pill[aria-pressed="true"] { border-color: var(--primary); background: var(--accent-bg); color: var(--accent-text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--primary); }
 .cal-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--dot-draft); }
 .cal-dot[data-status="scheduled"] { background: var(--dot-scheduled); }
 .cal-dot[data-status="published"] { background: var(--dot-published); }
 .cal-dot[data-status="failed"] { background: var(--dot-failed); }
-.cal-divider { width: 1px; align-self: stretch; background: var(--border-strong); }
+/* The status list: a button drawn like the selects beside it, over a list of tick boxes. */
+.cal-status { flex: 1 1 9rem; }
+.cal-status-button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; cursor: pointer; }
+.cal-status-button .icon { width: 16px; height: 16px; }
+.cal-status-list { min-width: 100%; width: max-content; }
+.cal-status-list label.menu-item { cursor: pointer; font-weight: 400; }
+.cal-status-list input { width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; accent-color: var(--primary); }
 @media (min-width: 720px) {
   /* One bar that wraps, as in the design: each control as wide as its words, not the whole row. */
-  .cal-select { flex: 0 0 auto; }
+  .cal-select,
+  .cal-status { flex: 0 0 auto; }
+  .cal-status-button { min-width: 10rem; }
   .cal-jump { margin-left: auto; }
 }
 
@@ -1800,7 +1806,9 @@ label.check-line { display: flex; align-items: center; gap: 10px; min-height: va
 .cal-months li .button[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); }
 
 .cal-weekdays, .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
-.cal-weekdays { margin-bottom: 4px; color: var(--muted); font-size: 0.8125rem; text-align: center; }
+/* The names of the days: a filled green tab over each column. */
+.cal-weekdays { margin-bottom: 4px; font-size: 0.875rem; font-weight: 700; text-align: center; }
+.cal-weekdays span { display: grid; place-items: center; min-width: 0; min-height: var(--control); border-radius: 10px 10px 4px 4px; background: var(--primary); color: var(--on-primary); }
 .cal-grid { margin: 0; padding: 0; list-style: none; }
 .cal-cell {
   display: flex;
@@ -1832,7 +1840,7 @@ label.check-line { display: flex; align-items: center; gap: 10px; min-height: va
 }
 .cal-cell.is-today .cal-date { background: var(--primary); color: var(--on-primary); }
 .cal-chips { display: flex; flex-direction: column; gap: 3px; min-width: 0; margin: 0; padding: 0; list-style: none; }
-.cal-chips li { min-width: 0; }
+.cal-chips li { position: relative; min-width: 0; }
 .cal-chip {
   display: flex;
   align-items: center;
@@ -1871,8 +1879,8 @@ label.check-line { display: flex; align-items: center; gap: 10px; min-height: va
 
 .cal-week { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 0; padding: 0; list-style: none; }
 .cal-column { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 6px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
-.cal-column-head { min-height: var(--control); border: 0; border-radius: 6px; background: transparent; color: var(--text); font: inherit; font-size: var(--control-text); font-weight: 700; cursor: pointer; }
-.cal-column.is-today .cal-column-head { background: var(--primary); color: var(--on-primary); }
+.cal-column-head { min-height: var(--control); border: 0; border-radius: 10px 10px 4px 4px; background: var(--primary); color: var(--on-primary); font: inherit; font-size: var(--control-text); font-weight: 700; cursor: pointer; }
+.cal-column.is-today .cal-column-head { background: var(--primary-hover); text-decoration: underline; text-underline-offset: 4px; }
 .cal-empty { text-align: center; }
 @media (min-width: 960px) {
   .cal-week { grid-template-columns: repeat(7, minmax(0, 1fr)); }
@@ -1886,6 +1894,25 @@ label.check-line { display: flex; align-items: center; gap: 10px; min-height: va
 .cal-hour { display: grid; grid-template-columns: 4rem minmax(0, 1fr); gap: 8px; align-items: start; min-height: var(--control); padding: 4px 0; border-top: 1px solid var(--border); }
 .cal-hour-label { color: var(--muted); font-size: 0.8125rem; }
 .cal-hour .cal-chip { min-height: 40px; font-size: 0.875rem; }
+
+/* The menu of the right button, inside the day or entry it was opened on. The stylesheet places it, so no script has to. */
+.cal-cell, .cal-column, .cal-hour { position: relative; }
+.cal-context { top: 2rem; left: 4px; z-index: 8; text-align: left; font-weight: 400; cursor: default; }
+.cal-chips .cal-context { top: calc(100% + 2px); left: 0; }
+.cal-hour > .cal-context { left: 4rem; }
+.cal-context-head { max-width: 15rem; margin: 0; padding: 4px 12px 6px; overflow: hidden; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 0.8125rem; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.cal-context-note { max-width: 15rem; margin: 0; padding: 4px 12px; font-size: 0.8125rem; }
+.cal-context .menu-item { white-space: nowrap; }
+/* The later days of a week open towards the left, so the menu stays on the page. */
+.cal-cell:nth-child(7n+4) .cal-context, .cal-cell:nth-child(7n+5) .cal-context,
+.cal-cell:nth-child(7n+6) .cal-context, .cal-cell:nth-child(7n) .cal-context { left: auto; right: 0; }
+@media (min-width: 960px) {
+  .cal-column:nth-child(n+4) .cal-context { left: auto; right: 0; }
+}
+/* On a phone there is no room beside a day: the menu is a sheet at the bottom of the screen. */
+@media (max-width: 719px) {
+  .cal-main .cal-context.cal-context { position: fixed; top: auto; right: 12px; bottom: 12px; left: 12px; }
+}
 
 .cal-panel, .cal-stats { min-width: 0; padding: 14px; }
 .cal-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
@@ -1917,7 +1944,7 @@ label.check-line { display: flex; align-items: center; gap: 10px; min-height: va
 .cal-bar:hover .cal-hit { fill: var(--surface-2); }
 .cal-baseline { stroke: var(--border-strong); stroke-width: 1; }
 
-/* "Create New Event": the kinds down the side from 720 px, across the top below it. */
+/* "Create New Action": the kinds down the side from 720 px, across the top below it. */
 .cal-dialog-title { display: flex; align-items: center; gap: 10px; }
 .cal-create { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 12px; }
 .cal-create fieldset { min-width: 0; margin: 0 0 12px; padding: 0; border: 0; }
@@ -1956,13 +1983,7 @@ label.check-line { display: flex; align-items: center; gap: 10px; min-height: va
 .cal-advanced { margin: 12px 0; }
 .cal-advanced summary { min-height: var(--control); align-content: center; font-weight: 600; cursor: pointer; }
 
-/* Campaigns (features/campaigns): the section switch, the editor's two columns, the audience and the contact list. */
-.campaign-sections { display: flex; gap: 6px; margin-bottom: 14px; }
-.campaign-section {
-  display: inline-flex; align-items: center; min-height: var(--control); padding: 0 16px;
-  border: 1px solid var(--border-strong); border-radius: 999px; color: var(--text); text-decoration: none; font-size: var(--control-text);
-}
-.campaign-section[aria-current="page"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+/* Campaigns (features/campaigns) and Contacts (features/contacts): the editor's two columns, the audience and the contact list. */
 .content-tab-off { color: var(--muted); cursor: default; }
 .content-tab-off:hover { background: transparent; }
 .campaign-header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -1979,7 +2000,8 @@ label.check-line { display: flex; align-items: center; gap: 10px; min-height: va
 /* The mail server's reply is one long word at times: it wraps instead of widening the page. */
 .send-summary { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 @media (min-width: 76rem) { .campaign-table tbody td.cell-stats { display: table-cell; width: 8rem; white-space: nowrap; } }
-@media (min-width: 64rem) { .campaign-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+/* The editor is the main work of the page, so it is the wider column (60 / 40). */
+@media (min-width: 64rem) { .campaign-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
 .template-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
 .template-card {
   display: grid; justify-items: center; gap: 6px; width: 100%; height: 100%; padding: 14px 8px; overflow-wrap: anywhere;
@@ -2034,3 +2056,163 @@ label.check-line { display: flex; align-items: center; gap: 10px; min-height: va
   }
   .contact-table td[data-label]::before { content: none; }
 }
+
+/* ----- The campaign log ----- */
+.log-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.log-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
+.log-stats { margin: 0 0 24px; }
+.log-stats dd { margin: 0; }
+.log-links { list-style: none; margin: 0 0 24px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.log-links li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 10px 12px; }
+.log-links li + li { border-top: 1px solid var(--border); }
+.log-url { min-width: 0; overflow-wrap: anywhere; }
+/* The date fields have a word above them: everything else lines up with their boxes. */
+.content-filters.log-filters { align-items: end; }
+.content-filters .log-date { display: grid; gap: 2px; min-width: 0; color: var(--muted); font-size: 0.8125rem; }
+.content-filters .log-date input { min-width: 0; width: 100%; }
+.log-table { display: block; width: 100%; border: 1px solid var(--border); border-radius: var(--radius-sm); border-collapse: collapse; margin-bottom: 16px; }
+.log-table thead { display: none; }
+.log-table tbody, .log-table tr, .log-table td { display: block; min-width: 0; }
+.log-table tr { padding: 12px; }
+.log-table tr + tr { border-top: 1px solid var(--border); }
+.log-table td { padding: 4px 0; overflow-wrap: anywhere; }
+.log-table td:not(:first-child)::before { content: attr(data-label) ': '; color: var(--muted); font-size: 0.8125rem; }
+.log-line { display: block; color: var(--muted); font-size: 0.8125rem; }
+.log-footnote { margin-top: 8px; }
+@media (min-width: 76rem) {
+  .log-table { display: table; table-layout: fixed; }
+  .log-table thead { display: table-header-group; background: var(--surface-2); }
+  .log-table thead th { padding: 12px; color: var(--primary); font-size: 0.8125rem; letter-spacing: 0.05em; text-align: left; text-transform: uppercase; }
+  .log-table tbody { display: table-row-group; }
+  .log-table tr { display: table-row; padding: 0; }
+  .log-table td { display: table-cell; padding: 12px; vertical-align: top; border-top: 1px solid var(--border); }
+  .log-table td:not(:first-child)::before { content: none; }
+}
+
+/* Email delivery settings: the two ways to send, and choosing a provider */
+.delivery-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 12px; margin-bottom: 16px; }
+.delivery-option { display: grid; align-content: start; gap: 8px; min-width: 0; padding: 16px; }
+.delivery-option p { margin: 0; }
+.delivery-option-soon { background: var(--surface-2); }
+.delivery-choice-list { margin: 0; padding-left: 1.25rem; list-style: disc; }
+.delivery-choice-list li { padding-block: 2px; }
+.delivery-option .hosting-actions { margin-top: 4px; }
+.hosting-provider { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 4px; }
+.hosting-provider p { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.provider-item { flex-direction: column; align-items: flex-start; gap: 2px; height: auto; }
+.provider-item .choice-text { grid-column: auto; }
+
+/* The email editor: text colour, size, alignment and the button. Each is a data attribute drawn here (no inline style: the page's policy forbids it). */
+.rich-editor-content [data-text-color="#374151"] { color: #374151; }
+.rich-editor-content [data-text-color="#6b7280"] { color: #6b7280; }
+.rich-editor-content [data-text-color="#b91c1c"] { color: #b91c1c; }
+.rich-editor-content [data-text-color="#c2410c"] { color: #c2410c; }
+.rich-editor-content [data-text-color="#a16207"] { color: #a16207; }
+.rich-editor-content [data-text-color="#15803d"] { color: #15803d; }
+.rich-editor-content [data-text-color="#0f766e"] { color: #0f766e; }
+.rich-editor-content [data-text-color="#1d4ed8"] { color: #1d4ed8; }
+.rich-editor-content [data-text-color="#7e22ce"] { color: #7e22ce; }
+.rich-editor-content [data-text-color="#be185d"] { color: #be185d; }
+.rich-editor-content [data-font-size="small"] { font-size: 0.8125rem; }
+.rich-editor-content [data-font-size="large"] { font-size: 1.25rem; }
+.rich-editor-content [data-font-size="xlarge"] { font-size: 1.75rem; line-height: 1.3; }
+.rich-editor-content [data-align="center"] { text-align: center; }
+.rich-editor-content [data-align="right"] { text-align: right; }
+.email-button-row { cursor: pointer; }
+/* A picture of an email, shown at the three widths the server offers (160, 320 and 552 px, never wider than the editor). */
+.email-image-row { margin: 0 0 16px; line-height: 0; cursor: pointer; }
+.email-image-row img { display: inline-block; height: auto; max-width: 100%; border: 0; }
+.email-image-row[data-size="small"] img { width: 160px; }
+.email-image-row[data-size="medium"] img { width: 320px; }
+.email-image-row[data-size="large"] img { width: 552px; }
+.email-image-row.ProseMirror-selectednode img { outline: 3px solid var(--focus); outline-offset: 2px; }
+.email-image-note { margin: 8px 0 0; }
+.email-button { display: inline-block; padding: 10px 22px; border-radius: 6px; background: var(--primary); color: #fff; font-weight: 700; text-decoration: none; }
+.ProseMirror-selectednode .email-button { outline: 3px solid var(--focus); outline-offset: 2px; }
+.rich-toolbar-email { border-top: 1px solid var(--border); border-radius: 0; }
+.tool-colour { font-weight: 700; border-bottom: 3px solid var(--primary); line-height: 1; }
+.swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.swatch { width: var(--control); height: var(--control); padding: 0; border: 2px solid var(--surface); border-radius: 50%; box-shadow: 0 0 0 1px var(--border-strong); cursor: pointer; }
+.swatch[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--text); }
+.swatch:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.swatch[data-swatch="#374151"] { background: #374151; }
+.swatch[data-swatch="#6b7280"] { background: #6b7280; }
+.swatch[data-swatch="#b91c1c"] { background: #b91c1c; }
+.swatch[data-swatch="#c2410c"] { background: #c2410c; }
+.swatch[data-swatch="#a16207"] { background: #a16207; }
+.swatch[data-swatch="#15803d"] { background: #15803d; }
+.swatch[data-swatch="#0f766e"] { background: #0f766e; }
+.swatch[data-swatch="#1d4ed8"] { background: #1d4ed8; }
+.swatch[data-swatch="#7e22ce"] { background: #7e22ce; }
+.swatch[data-swatch="#be185d"] { background: #be185d; }
+
+/* The design studio: the Site admin draws an email design on a canvas. Tools on the left (a row above the canvas on a phone), the
+   canvas on the right. Every colour is drawn from a data attribute, because the page allows no inline style. */
+.swatch[data-swatch="#1a1d21"] { background: #1a1d21; }
+.swatch[data-swatch="#ffffff"] { background: #ffffff; }
+.swatch[data-swatch="#1f7a55"] { background: #1f7a55; }
+.swatch[data-swatch="#f59e0b"] { background: #f59e0b; }
+.swatch[data-swatch="#fde68a"] { background: #fde68a; }
+.swatch[data-swatch="#fbfaf6"] { background: #fbfaf6; }
+.swatch[data-swatch="#dbeafe"] { background: #dbeafe; }
+.design-studio { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.studio-rail { display: flex; gap: 4px; padding: 4px; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+.studio-tab { flex: none; min-height: var(--control); padding: 0 14px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: 0.875rem; cursor: pointer; }
+.studio-tab:hover { background: var(--surface); border-color: var(--border); }
+.studio-tab[aria-selected="true"] { background: var(--accent-bg); color: var(--accent-text); border-color: var(--primary); font-weight: 600; }
+.studio-panel { min-width: 0; max-height: 15rem; overflow-y: auto; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.studio-title { margin-bottom: 8px; font-size: 1rem; }
+.studio-subtitle { margin: 12px 0 6px; font-size: 0.875rem; }
+.studio-stage { min-width: 0; order: -1; }
+.studio-topbar { border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.studio-sep { align-self: stretch; width: 1px; margin: 4px 4px; background: var(--border-strong); }
+.studio-height { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 0.875rem; }
+.studio-height input { width: 5.5rem; min-height: var(--control); padding: 0 8px; }
+.studio-canvas { display: flex; height: min(68vh, 42rem); min-height: 22rem; margin-top: 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; background: #f6f7f9; touch-action: none; }
+.studio-hint { margin-top: 8px; }
+.studio-nothing { margin: 8px 0 0; }
+.studio-props { display: grid; gap: 6px; margin-top: 8px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+.studio-props-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.studio-label { font-size: 0.875rem; font-weight: 600; }
+.studio-opacity, .studio-size { display: inline-flex; align-items: center; gap: 6px; font-size: 0.875rem; }
+.studio-opacity input { width: 7rem; }
+.studio-size input { width: 4.5rem; min-height: var(--control); padding: 0 8px; }
+.studio-words { flex: 1 1 14rem; }
+.studio-words textarea { width: 100%; min-height: 3.5rem; padding: 6px 8px; font: inherit; resize: vertical; }
+.studio-picker { display: inline-grid; }
+.studio-picker input { width: var(--control); height: var(--control); padding: 0; border: 1px solid var(--border-strong); border-radius: 50%; background: transparent; cursor: pointer; }
+.studio-starters, .studio-shapes, .studio-uploads { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; }
+.studio-presets { display: grid; gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; }
+.studio-preset { width: 100%; justify-content: flex-start; }
+.studio-preset[data-preset="heading"] { font-size: 1.125rem; font-weight: 700; }
+.studio-preset[data-preset="subheading"] { font-weight: 700; }
+.studio-starter, .studio-shape, .studio-upload { display: grid; justify-items: center; gap: 6px; width: 100%; padding: 8px 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 0.8125rem; cursor: pointer; }
+.studio-starter:hover:not(:disabled), .studio-shape:hover, .studio-upload:hover { border-color: var(--primary); }
+.studio-starter:disabled { opacity: 0.5; cursor: not-allowed; }
+.studio-starter-picture { width: 100%; height: 4.5rem; border-radius: 6px; border: 1px solid var(--border); }
+.studio-starter[data-starter="welcome"] .studio-starter-picture { background: linear-gradient(180deg, #1f7a55 38%, #fbfaf6 38%); }
+.studio-starter[data-starter="sale"] .studio-starter-picture { background: linear-gradient(180deg, #b91c1c 22%, #fde68a 22%); }
+.studio-starter[data-starter="announcement"] .studio-starter-picture { background: linear-gradient(90deg, #dbeafe 12%, #ffffff 12%, #ffffff 88%, #dbeafe 88%); }
+.studio-starter[data-starter="newsletter"] .studio-starter-picture { background: linear-gradient(180deg, #1a1d21 16%, #ffffff 16%); }
+.studio-shape-ink { fill: var(--primary); }
+.studio-upload img { display: block; width: 100%; height: auto; max-height: 5rem; object-fit: contain; }
+@media (min-width: 64rem) {
+  .design-studio { grid-template-columns: 6.5rem 14rem minmax(0, 1fr); align-items: start; }
+  .studio-stage { order: 0; }
+  .studio-rail { flex-direction: column; overflow-x: visible; }
+  .studio-tab { text-align: left; }
+  .studio-panel { max-height: 44rem; }
+}
+.design-meta { display: grid; gap: 0 16px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 48rem) { .design-meta { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); } }
+
+/* ----- A member's email made on the canvas (features/emailDesign) ----- */
+
+/* The two ways to make an email, written or drawn: the tabs' look on buttons, the chosen one pressed. */
+.tabs.mode-switch { margin: 0 0 12px; }
+.mode-switch .tab { border: 0; background: transparent; font: inherit; font-size: var(--control-text); font-weight: 600; cursor: pointer; }
+.mode-switch .tab[aria-pressed="true"] { background: var(--surface); color: var(--primary); box-shadow: var(--shadow); }
+.mode-switch .tab:disabled { opacity: 0.55; cursor: not-allowed; }
+/* The canvas needs the width of the page, so the other panels go under it instead of beside it. */
+@media (min-width: 62rem) { .email-grid.email-grid-wide { grid-template-columns: minmax(0, 1fr); } }
+@media (min-width: 64rem) { .campaign-grid.campaign-grid-wide { grid-template-columns: minmax(0, 1fr); } }

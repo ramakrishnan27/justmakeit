@@ -1,6 +1,6 @@
 namespace Platform.Email.Models;
 
-/// <summary>The words the campaign and contact tables use (020_campaigns.sql). A test compares them with the script.</summary>
+/// <summary>The words the campaign table uses (020_campaigns.sql). A test compares them with the script.</summary>
 public static class CampaignValues
 {
     public const string Email = "email";
@@ -11,13 +11,9 @@ public static class CampaignValues
     public const string Sent = "sent";
     public const string Failed = "failed";
 
-    public const string Active = "active";
-
     public static readonly IReadOnlyList<string> Channels = [Email, "sms", "whatsapp", "telegram"];
 
     public static readonly IReadOnlyList<string> Statuses = [Draft, Scheduled, "sending", "sent", "failed", "cancelled"];
-
-    public static readonly IReadOnlyList<string> ContactStatuses = [Active, "inactive", "unsubscribed"];
 }
 
 /// <summary>Who a campaign is for. An empty list does not narrow. Stored as JSON (camelCase).</summary>
@@ -49,6 +45,12 @@ public sealed class CampaignRow
     public int SentCount { get; set; }
     public int FailedCount { get; set; }
     public int WaitingCount { get; set; }
+
+    /// <summary>Sent with tracking in the email, and how many of the recipients opened it or followed a link.</summary>
+    public int TrackedCount { get; set; }
+
+    public int OpenedCount { get; set; }
+    public int ClickedCount { get; set; }
     public string? Problem { get; set; }
     public string? ProblemDetail { get; set; }
 }
@@ -70,6 +72,12 @@ public sealed class CampaignListRow
     public int SentCount { get; set; }
     public int FailedCount { get; set; }
     public int WaitingCount { get; set; }
+
+    /// <summary>Sent with tracking in the email, and how many of the recipients opened it or followed a link.</summary>
+    public int TrackedCount { get; set; }
+
+    public int OpenedCount { get; set; }
+    public int ClickedCount { get; set; }
     public string? Problem { get; set; }
     public string? ProblemDetail { get; set; }
 }
@@ -123,48 +131,3 @@ public sealed class AudienceValueRow
 }
 
 public sealed record AudienceOptions(int TotalContacts, int Reachable, IReadOnlyList<AudienceValueRow> Values);
-
-/// <summary>A customer as it is listed.</summary>
-public sealed class ContactRow
-{
-    public Guid Id { get; set; }
-    public Guid WorkspaceId { get; set; }
-    public string Uid { get; set; } = string.Empty;
-    public string FullName { get; set; } = string.Empty;
-    public string Email { get; set; } = string.Empty;
-    public string Mobile { get; set; } = string.Empty;
-    public string Location { get; set; } = string.Empty;
-    public string ProductName { get; set; } = string.Empty;
-    public string ClientName { get; set; } = string.Empty;
-    public string Status { get; set; } = CampaignValues.Active;
-    public DateTimeOffset CreatedAt { get; set; }
-    public DateTimeOffset UpdatedAt { get; set; }
-}
-
-public sealed record ContactPage(IReadOnlyList<ContactRow> Items, int TotalCount);
-
-/// <summary>One checked row of an uploaded file.</summary>
-public sealed record ContactValues(
-    string Uid,
-    string FullName,
-    string Email,
-    string Mobile,
-    string Location,
-    string ProductName,
-    string ClientName,
-    string Status);
-
-public sealed record ContactImportCounts(int Added, int Updated);
-
-public enum ContactWriteResult
-{
-    Saved,
-    WorkspaceNotFound,
-
-    /// <summary>The product or client already has another contact with that UID.</summary>
-    UidTaken,
-
-    /// <summary>Someone saved the contact after the caller read it.</summary>
-    Changed,
-    NotFound
-}

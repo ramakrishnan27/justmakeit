@@ -41,9 +41,9 @@ public sealed class SiteConfigurationApiTests(PostgresFixture postgres) : AuthAp
         return await ApiTestHost.ReadJsonAsync(response);
     }
 
-    // The pages seeded by 013_member_studio_menu.sql and 020_campaigns.sql, between Dashboard and Workspaces.
-    private static readonly string[] StudioLabels = ["Content Studio", "Media Library", "AI Studio", "Campaign", "Calendar"];
-    private static readonly string[] StudioPages = ["content-studio", "media-library", "ai-studio", "campaigns", "calendar"];
+    // The pages seeded by 013_member_studio_menu.sql, 020_campaigns.sql and 022_contacts.sql, between Dashboard and Workspaces.
+    private static readonly string[] StudioLabels = ["Content Studio", "Media Library", "AI Studio", "Campaign", "Contacts", "Calendar"];
+    private static readonly string[] StudioPages = ["content-studio", "media-library", "ai-studio", "campaigns", "contacts", "calendar"];
 
     /// <summary>The labels of the member menu: the first item, the four studio pages, then the rest.</summary>
     private static string[] MenuLabels(string first, params string[] rest) => [first, .. StudioLabels, .. rest];
@@ -93,14 +93,14 @@ public sealed class SiteConfigurationApiTests(PostgresFixture postgres) : AuthAp
     }
 
     [Fact]
-    public async Task TheAdminMenuConfiguration_HasFiveItems_OnlyTheThreeRepairPagesLocked_AndNoneNeedsAPermission()
+    public async Task TheAdminMenuConfiguration_HasSixItems_OnlyTheThreeRepairPagesLocked_AndNoneNeedsAPermission()
     {
         var config = await ConfigAsync("admin");
 
-        Assert.Equal(["dashboard", "users", "channels", "menus", "permissions"], PagesIn(config));
+        Assert.Equal(["dashboard", "users", "channels", "email-templates", "menus", "permissions"], PagesIn(config));
         Assert.All(config.GetProperty("items").EnumerateArray(), item =>
         {
-            // Dashboard, Menus and Permissions can repair a broken menu, so they stay; Users and Channels may be hidden or deleted.
+            // Dashboard, Menus and Permissions can repair a broken menu, so they stay; the others may be hidden or deleted.
             var repairsTheMenu = item.GetProperty("pageKey").GetString() is "dashboard" or "menus" or "permissions";
             Assert.Equal(repairsTheMenu, item.GetProperty("isLocked").GetBoolean());
             Assert.Equal(JsonValueKind.Null, item.GetProperty("requiredPermission").ValueKind);
@@ -201,7 +201,7 @@ public sealed class SiteConfigurationApiTests(PostgresFixture postgres) : AuthAp
         var reordered = await ApiTestHost.ReadJsonAsync(response);
         Assert.Equal(reversed, PagesIn(reordered));
         Assert.Equal([10, 20, 30, 40, 50, 60, 70, 80, 90], reordered.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("sortOrder").GetInt32()));
-        Assert.Equal(["Team", "Platform", "Workspaces", "Calendar", "Campaign", "AI Studio", "Media Library", "Content Studio", "Dashboard"], await MemberLabelsAsync(member.AccessToken));
+        Assert.Equal(["Team", "Platform", "Workspaces", "Calendar", "Contacts", "Campaign", "AI Studio", "Media Library", "Content Studio", "Dashboard"], await MemberLabelsAsync(member.AccessToken));
     }
 
     [Fact]
@@ -278,7 +278,7 @@ public sealed class SiteConfigurationApiTests(PostgresFixture postgres) : AuthAp
 
         AssertStatus(HttpStatusCode.Conflict, await UpdateAsync("admin", item, "Gone", "home", visible: false));
         AssertStatus(HttpStatusCode.Conflict, await Host.DeleteAsync($"/v1/site/menus/admin/items/{item}", token));
-        Assert.Equal(["dashboard", "users", "channels", "menus", "permissions"], PagesIn(await ConfigAsync("admin")));
+        Assert.Equal(["dashboard", "users", "channels", "email-templates", "menus", "permissions"], PagesIn(await ConfigAsync("admin")));
     }
 
     [Theory]
@@ -531,7 +531,7 @@ public sealed class SiteConfigurationApiTests(PostgresFixture postgres) : AuthAp
         }
 
         // And nothing was changed on the way.
-        Assert.Equal(3, await OwnerQueryAsync<long>("SELECT count(*) FROM menu_items WHERE menu_key = 'member'"));
+        Assert.Equal(10, await OwnerQueryAsync<long>("SELECT count(*) FROM menu_items WHERE menu_key = 'member'"));
         Assert.True(await OwnerQueryAsync<bool>(
             "SELECT is_granted FROM role_permissions WHERE business_model = 'company' AND role = 'organizationadmin' AND permission_key = 'data.read'"));
     }

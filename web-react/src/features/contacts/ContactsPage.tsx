@@ -1,23 +1,24 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import type { Contact, ContactPage } from '@/api/campaigns';
 import { useCan } from '@/access/hooks';
 import { PERMISSIONS } from '@/access/permissions';
+import type { Contact, ContactPage } from '@/api/contacts';
+import { Icon } from '@/components/icons/Icon';
 import { UiIcon } from '@/components/icons/UiIcon';
 import { Badge } from '@/components/ui/Badge';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ErrorNotice, Loading } from '@/components/ui/Notice';
+import { PageTitle } from '@/components/ui/PageTitle';
 import { Pager } from '@/components/ui/Pager';
 import { useWorkspaces } from '@/features/workspaces/useWorkspaces';
-import { CONTACT_STATUSES } from '@/lib/campaigns';
+import { CONTACT_STATUSES } from '@/lib/contacts';
 import { messageForCampaignError, messageForCampaignLoadError } from '@/lib/messages';
 import { workspaceWords } from '@/lib/roles';
 import { useDebounced } from '@/lib/uiHooks';
 import { useMember } from '@/session/SessionContext';
-import { CampaignHeader, CampaignSections } from './CampaignHeader';
 import { ContactDialog } from './ContactDialog';
 import { UploadContactsDialog } from './UploadContactsDialog';
-import { useCampaignsApi } from './hooks';
+import { useContactsApi } from './hooks';
 
 type State = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; page: ContactPage };
 
@@ -28,7 +29,7 @@ type State = { status: 'loading' } | { status: 'error'; error: unknown } | { sta
 export default function ContactsPage() {
   const { organization } = useMember();
   const words = workspaceWords(organization.businessModel);
-  const api = useCampaignsApi();
+  const api = useContactsApi();
   const canManage = useCan({ permission: PERMISSIONS.contactsManage });
   const [params, setParams] = useSearchParams();
   const { state: workspaceState, reload: reloadWorkspaces } = useWorkspaces();
@@ -72,7 +73,7 @@ export default function ContactsPage() {
     }
     let active = true;
     setState({ status: 'loading' });
-    api.contacts({ workspaceId, status: status || undefined, search: q || undefined, page: pageNumber }).then(
+    api.list({ workspaceId, status: status || undefined, search: q || undefined, page: pageNumber }).then(
       (page) => active && setState({ status: 'ready', page }),
       (error: unknown) => active && setState({ status: 'error', error }),
     );
@@ -96,7 +97,7 @@ export default function ContactsPage() {
     setBusy(true);
     setDeleteError(null);
     try {
-      await api.removeContact(deleting.id);
+      await api.remove(deleting.id);
       setNotice(`${deleting.name} was deleted.`);
       setDeleting(null);
       setAttempt((count) => count + 1);
@@ -122,24 +123,26 @@ export default function ContactsPage() {
 
   return (
     <div className="studio-wide">
-      <CampaignHeader
-        title="Contacts"
-        intro={`The customers you can send campaigns to, kept for each ${words.one.toLowerCase()}.`}
-        action={
-          canManage && workspaceId ? (
-            <div className="campaign-header-actions">
-              <button className="button" type="button" onClick={() => setEditing('new')}>
-                <UiIcon name="plus" />
-                Add Contact
-              </button>
-              <button className="button button-primary" type="button" onClick={() => setUploading(true)}>
-                Upload Contacts
-              </button>
-            </div>
-          ) : undefined
-        }
-      />
-      <CampaignSections current="contacts" />
+      <header className="studio-header">
+        <span className="studio-mark" aria-hidden="true">
+          <Icon name="contact" />
+        </span>
+        <div className="studio-heading">
+          <PageTitle documentTitle="Contacts">Contacts</PageTitle>
+          <p className="muted">The customers you can send campaigns to, kept for each {words.one.toLowerCase()}.</p>
+        </div>
+        {canManage && workspaceId ? (
+          <div className="campaign-header-actions">
+            <button className="button" type="button" onClick={() => setEditing('new')}>
+              <UiIcon name="plus" />
+              Add Contact
+            </button>
+            <button className="button button-primary" type="button" onClick={() => setUploading(true)}>
+              Import Contacts
+            </button>
+          </div>
+        ) : null}
+      </header>
 
       <div aria-live="polite">
         {notice ? (
@@ -186,7 +189,7 @@ export default function ContactsPage() {
             type="search"
             name="search"
             aria-label="Search contacts"
-            placeholder="Search name, email, mobile, UID or location…"
+            placeholder="Search name, email, mobile or location…"
             autoComplete="off"
             maxLength={200}
             value={search}
@@ -211,8 +214,8 @@ export default function ContactsPage() {
               <p>No contacts match what you chose.</p>
             ) : (
               <>
-                <p>No contacts have been uploaded for {workspaceName} yet.</p>
-                {canManage ? <p className="muted">Use “Add Contact” for one, or “Upload Contacts” for a CSV file.</p> : null}
+                <p>There are no contacts for {workspaceName} yet.</p>
+                {canManage ? <p className="muted">Use “Add Contact” for one, or “Import Contacts” for a CSV file.</p> : null}
               </>
             )}
           </div>
@@ -224,7 +227,7 @@ export default function ContactsPage() {
               <caption className="visually-hidden">Contacts of {workspaceName}</caption>
               <thead>
                 <tr>
-                  {['UID', 'Name', 'Email', 'Mobile', 'Location', 'Product', 'Client', 'Status'].map((label) => (
+                  {['Name', 'Email', 'Mobile', 'Location', 'Product', 'Client', 'Status'].map((label) => (
                     <th key={label} scope="col">
                       {label}
                     </th>
@@ -241,13 +244,12 @@ export default function ContactsPage() {
                   const known = CONTACT_STATUSES.find((entry) => entry.value === contact.status);
                   return (
                     <tr key={contact.id}>
-                      <td data-label="UID">{contact.uid}</td>
                       <td data-label="Name">{contact.name}</td>
-                      <td data-label="Email">{contact.email}</td>
-                      <td data-label="Mobile">{contact.mobile}</td>
-                      <td data-label="Location">{contact.location}</td>
-                      <td data-label="Product">{contact.productName}</td>
-                      <td data-label="Client">{contact.clientName}</td>
+                      <td data-label="Email">{contact.email || '—'}</td>
+                      <td data-label="Mobile">{contact.mobile || '—'}</td>
+                      <td data-label="Location">{contact.location || '—'}</td>
+                      <td data-label="Product">{contact.productName || '—'}</td>
+                      <td data-label="Client">{contact.clientName || '—'}</td>
                       <td data-label="Status">
                         <Badge tone={known?.tone}>{known?.label ?? contact.status}</Badge>
                       </td>
@@ -291,12 +293,16 @@ export default function ContactsPage() {
       {editing ? (
         <ContactDialog
           contact={editing === 'new' ? null : editing}
+          workspaces={workspaces}
           workspaceId={workspaceId}
-          workspaceName={workspaceName}
           businessModel={organization.businessModel}
           onSaved={(saved) => {
             setNotice(editing === 'new' ? `${saved.name} was added.` : `${saved.name} was saved.`);
             setEditing(null);
+            // Added to another product or client than the one on screen: show that list, so the new contact is seen.
+            if (saved.workspaceId !== workspaceId) {
+              change({ workspace: saved.workspaceId });
+            }
             setAttempt((count) => count + 1);
           }}
           onStale={() => setAttempt((count) => count + 1)}
@@ -322,7 +328,8 @@ export default function ContactsPage() {
           onCancel={() => setDeleting(null)}
         >
           <p>
-            <strong>{deleting.name}</strong> ({deleting.email}) will be deleted for good.
+            <strong>{deleting.name}</strong>
+            {deleting.email ? ` (${deleting.email})` : ''} will be deleted for good.
           </p>
         </ConfirmDialog>
       ) : null}

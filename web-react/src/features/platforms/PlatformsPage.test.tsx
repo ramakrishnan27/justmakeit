@@ -146,7 +146,7 @@ describe('opening a platform', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Beta Juice' }));
 
-    expect(await heading('Email hosting')).toBeTruthy();
+    expect(await heading('Email delivery settings')).toBeTruthy();
     expect(screen.getByTestId('location').textContent).toBe('/platforms/email/w2');
     expect(screen.queryByRole('dialog')).toBeNull();
     // The sidebar still marks Platform.
@@ -173,7 +173,7 @@ describe('opening a platform', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Set up Email' }));
 
-    expect(await heading('Email hosting')).toBeTruthy();
+    expect(await heading('Email delivery settings')).toBeTruthy();
     expect(screen.getByTestId('location').textContent).toBe('/platforms/email/w1');
     expect(screen.queryByRole('button', { name: 'Change workspace' })).toBeNull();
   });

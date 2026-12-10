@@ -22,7 +22,8 @@ public sealed class CampaignRepository(IDbConnectionFactory connections)
     }
 
     // What sending did, for a campaign called m. Deliveries are counted, so the numbers can never disagree with them.
-    private const string SendColumns = "d.sent_count, d.failed_count, d.waiting_count, s.problem, s.detail AS problem_detail";
+    private const string SendColumns =
+        "d.sent_count, d.failed_count, d.waiting_count, d.tracked_count, d.opened_count, d.clicked_count, s.problem, s.detail AS problem_detail";
 
     private const string SendJoins =
         """
@@ -30,7 +31,14 @@ public sealed class CampaignRepository(IDbConnectionFactory connections)
         CROSS JOIN LATERAL (
             SELECT count(*) FILTER (WHERE x.status = 'sent')::int AS sent_count,
                    count(*) FILTER (WHERE x.status = 'failed')::int AS failed_count,
-                   count(*) FILTER (WHERE x.status IN ('pending', 'sending'))::int AS waiting_count
+                   count(*) FILTER (WHERE x.status IN ('pending', 'sending'))::int AS waiting_count,
+                   -- The same meanings as the campaign's log: an email sent with tracking in it, and who opened it or followed a link.
+                   count(*) FILTER (WHERE x.status = 'sent' AND EXISTS (
+                       SELECT 1 FROM campaign_events v WHERE v.delivery_id = x.id AND v.kind = 'tracked'))::int AS tracked_count,
+                   count(*) FILTER (WHERE EXISTS (
+                       SELECT 1 FROM campaign_events v WHERE v.delivery_id = x.id AND v.kind = 'open'))::int AS opened_count,
+                   count(*) FILTER (WHERE EXISTS (
+                       SELECT 1 FROM campaign_events v WHERE v.delivery_id = x.id AND v.kind = 'click'))::int AS clicked_count
             FROM campaign_deliveries x WHERE x.campaign_id = m.id) d
         """;
 
@@ -211,7 +219,7 @@ public sealed class CampaignRepository(IDbConnectionFactory connections)
     }
 
     public async Task<CampaignWriteResult> UpdateAsync(
-        Guid agencyId, Guid userId, Guid id, CampaignValuesToSave values, DateTimeOffset expectedUpdatedAt,
+        Guid agencyId, Guid userId, Guid id, string status, CampaignValuesToSave values, DateTimeOffset expectedUpdatedAt,
         CancellationToken cancellationToken)
     {
         await using var connection = await Connections.OpenAsync(agencyId, userId, cancellationToken);
@@ -224,13 +232,16 @@ public sealed class CampaignRepository(IDbConnectionFactory connections)
 
         var parameters = Parameters(agencyId, userId, id, values);
         parameters.Add("expectedUpdatedAt", expectedUpdatedAt.ToUniversalTime());
+        parameters.Add("status", status);
         var changed = await connection.ExecuteAsync(new CommandDefinition(
             $"""
             UPDATE campaigns
                SET workspace_id = @workspaceId, channel = @channel, name = @name, subject = @subject, preview_text = @previewText,
-                   body_doc = @bodyDoc, body_text = @bodyText, audience = @audience, scheduled_at = @scheduledAt,
+                   body_doc = @bodyDoc, body_text = @bodyText, audience = @audience,
+                   scheduled_at = CASE WHEN @status = 'draft' THEN @scheduledAt ELSE campaigns.scheduled_at END,
                    updated_by = @userId, updated_at = now()
-             WHERE id = @id AND agency_id = @agencyId AND status = 'draft' AND updated_at = @expectedUpdatedAt
+             WHERE id = @id AND agency_id = @agencyId AND status = @status AND @status IN ('draft', 'scheduled', 'failed')
+               AND (@status = 'draft' OR workspace_id = @workspaceId) AND updated_at = @expectedUpdatedAt
                AND {WorkspaceSql.IsLive("campaigns.workspace_id")}
             """,
             parameters,
@@ -362,6 +373,7 @@ public sealed class CampaignRepository(IDbConnectionFactory connections)
                 FROM contacts c
                 CROSS JOIN LATERAL (VALUES ('location', c.location), ('product', c.product_name), ('client', c.client_name)) AS k (kind, value)
                 WHERE c.agency_id = @agencyId AND c.workspace_id = @workspaceId AND c.status = 'active'
+                  AND c.email IS NOT NULL AND k.value IS NOT NULL
                   AND {CampaignSql.NotUnsubscribed}
                 GROUP BY k.kind, lower(k.value)
             ) grouped

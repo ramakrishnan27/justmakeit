@@ -27,7 +27,7 @@ function open(path: string, options: EmailServerOptions = {}, overrides: Record<
 
 const field = (name: string | RegExp) => screen.getByRole('textbox', { name }) as HTMLInputElement;
 const nameField = () => field('Template name');
-const subjectField = () => field('Subject');
+const subjectField = () => field(/^Subject/);
 const bodyField = () => field('Message');
 const type = (element: HTMLElement, value: string) => fireEvent.change(element, { target: { value } });
 const actions = () => within(screen.getByRole('group', { name: 'Template actions' }));
@@ -47,7 +47,7 @@ describe('Create New Content and the tabs', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Create New Content/ }));
 
     const menu = within(screen.getByRole('menu', { name: 'Kind of content' }));
-    expect(menu.getByRole('menuitem', { name: 'Email Template' }).getAttribute('href')).toBe('/content-studio/email/new');
+    expect(menu.getByRole('menuitem', { name: 'Email Template' }).getAttribute('href')).toBe('/content-studio/email/start');
     expect(menu.getByRole('menuitem', { name: 'Blog Post' })).toBeTruthy();
     expect(screen.getByRole('link', { name: /Email Templates/ }).getAttribute('href')).toBe('/content-studio?type=email_template');
   });
@@ -218,7 +218,7 @@ describe('writing a new template', () => {
 
     expect(await screen.findByText('Fill in what is marked below.')).toBeTruthy();
     expect(screen.getByText('Name is required.')).toBeTruthy();
-    expect(screen.getByText('Subject is required.')).toBeTruthy();
+    expect(screen.queryByText('Subject is required.')).toBeNull();
     expect(screen.getByText('Write the email before saving.')).toBeTruthy();
     expect(server.requests.some((line) => line.startsWith('POST'))).toBe(false);
   });
@@ -228,13 +228,13 @@ describe('writing a new template', () => {
     await ready();
 
     fill(' News ', ' Hello ', 'The body');
-    type(field(/Preview text/), ' A peek ');
+    expect(screen.queryByRole('textbox', { name: /Preview text/ })).toBeNull();
     save();
 
     expect(await screen.findByText('Template saved.')).toBeTruthy();
     await waitFor(() => expect(location()).toBe('/content-studio/email/new-1'));
     await ready('Edit Email Template');
-    expect(server.bodies[0]!.body).toMatchObject({ workspaceId: 'w1', name: 'News', subject: 'Hello', previewText: 'A peek' });
+    expect(server.bodies[0]!.body).toMatchObject({ workspaceId: 'w1', name: 'News', subject: 'Hello', previewText: '' });
     expect(server.bodies[0]!.body).not.toHaveProperty('expectedUpdatedAt');
     expect(plainText(server.bodies[0]!.body.bodyDoc as RichDoc)).toBe('The body');
     expect(server.requests).not.toContain('GET /v1/email/templates/new-1');
@@ -258,7 +258,7 @@ describe('writing a new template', () => {
     await waitFor(() => expect(isDisabled(screen.getByRole('combobox', { name: 'Product' }))).toBe(true));
   });
 
-  it('shows how the subject and preview text will sit in an inbox', async () => {
+  it('shows how the subject and the start of the message will sit in an inbox', async () => {
     await open('/content-studio/email/new');
     await ready();
     const inbox = () => screen.getByRole('region', { name: 'In the inbox' }).textContent;
@@ -267,9 +267,6 @@ describe('writing a new template', () => {
     fill('News', 'Big news', 'Starts like this');
     expect(inbox()).toContain('Big news');
     expect(inbox()).toContain('Starts like this');
-    type(field(/Preview text/), 'My own line');
-    expect(inbox()).toContain('My own line');
-    expect(inbox()).not.toContain('Starts like this');
   });
 
   it('says that the name is taken', async () => {

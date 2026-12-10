@@ -217,6 +217,32 @@ public sealed class EmailTemplatesApiTests(PostgresFixture postgres) : IAsyncLif
     }
 
     [Fact]
+    public async Task ADrawnTemplate_KeepsItsCanvas_CopiesItWithDuplicate_AndNoOneElseCanReadIt()
+    {
+        var (session, workspaceId) = await OrganizationAsync();
+        var (other, _) = await OrganizationAsync("agency");
+        var layout = new { layout = new { frame = new { width = 1104, height = 1500 }, objects = Array.Empty<object>() } };
+        // A blank subject takes the name, so a drawn email needs no subject of its own.
+        var created = await ApiTestHost.ReadJsonAsync(await _host.PostAsync("/v1/email/templates", Body(workspaceId, "Drawn", subject: ""), session.AccessToken));
+        Assert.Equal("Drawn", created.GetProperty("subject").GetString());
+        var id = Id(created);
+
+        Assert.Equal(JsonValueKind.Null, (await ApiTestHost.ReadJsonAsync(await _host.GetAsync($"/v1/email/templates/{id}/layout", session.AccessToken))).GetProperty("layout").ValueKind);
+        Assert.Equal(HttpStatusCode.NoContent, (await _host.PutAsync($"/v1/email/templates/{id}/layout", layout, session.AccessToken)).StatusCode);
+        var read = await ApiTestHost.ReadJsonAsync(await _host.GetAsync($"/v1/email/templates/{id}/layout", session.AccessToken));
+        Assert.Equal(1104, read.GetProperty("layout").GetProperty("frame").GetProperty("width").GetInt32());
+
+        var copy = await ApiTestHost.ReadJsonAsync(await _host.PostAsync($"/v1/email/templates/{id}/duplicate", null, session.AccessToken));
+        var copied = await ApiTestHost.ReadJsonAsync(await _host.GetAsync($"/v1/email/templates/{Id(copy)}/layout", session.AccessToken));
+        Assert.Equal(1500, copied.GetProperty("layout").GetProperty("frame").GetProperty("height").GetInt32());
+
+        Assert.Equal(HttpStatusCode.NotFound, (await _host.GetAsync($"/v1/email/templates/{id}/layout", other.AccessToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _host.PutAsync($"/v1/email/templates/{id}/layout", layout, other.AccessToken)).StatusCode);
+        var notAnObject = await _host.PutAsync($"/v1/email/templates/{id}/layout", new { layout = new[] { 1 } }, session.AccessToken);
+        Assert.Equal(HttpStatusCode.BadRequest, notAnObject.StatusCode);
+    }
+
+    [Fact]
     public async Task TheTableKeepsItsOwnRules()
     {
         var (session, workspaceId) = await OrganizationAsync();

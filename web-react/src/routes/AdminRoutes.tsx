@@ -3,7 +3,7 @@ import { Route, Routes } from 'react-router-dom';
 import { GuestOnly, NotFoundRoute, RequireAuth } from '@/access/RouteGuards';
 import { Loading } from '@/components/ui/Notice';
 import AdminLoginPage from '@/features/admin/AdminLoginPage';
-import { adminPages } from '@/navigation/adminPages';
+import { adminPages, adminSubPages } from '@/navigation/adminPages';
 
 /**
  * Every address of the Site admin app, all under /admin. The sign-in page is bare (no shell, so no menu); the pages
@@ -17,7 +17,7 @@ export function AdminRoutes() {
       </Route>
 
       <Route element={<RequireAuth />}>
-        {adminPages.map(({ key, path, Component }) => (
+        {[...adminPages, ...adminSubPages].map(({ key, path, Component }) => (
           <Route
             key={key}
             path={path}

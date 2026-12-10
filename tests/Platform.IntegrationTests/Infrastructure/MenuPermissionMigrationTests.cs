@@ -183,10 +183,11 @@ public sealed class MenuPermissionMigrationTests(PostgresFixture postgres) : IAs
                 "member/media-library /media-library [medialibrary.view] Media Library image 12 visible=True locked=False",
                 "member/ai-studio /ai-studio [aistudio.view] AI Studio sparkles 13 visible=True locked=False",
                 "member/campaigns /campaigns [campaigns.view] Campaign mail 14 visible=True locked=False",
-                "member/calendar /calendar [calendar.view] Calendar calendar 15 visible=True locked=False",
-                "member/workspaces /workspaces [workspaces.view] Workspaces folder 21 visible=True locked=False",
-                "member/platforms /platforms [platforms.view] Platform list 26 visible=True locked=False",
-                "member/team /team [members.manage] Team users 31 visible=True locked=False"
+                "member/contacts /contacts [contacts.view] Contacts contact 15 visible=True locked=False",
+                "member/calendar /calendar [calendar.view] Calendar calendar 16 visible=True locked=False",
+                "member/workspaces /workspaces [workspaces.view] Workspaces folder 22 visible=True locked=False",
+                "member/platforms /platforms [platforms.view] Platform list 27 visible=True locked=False",
+                "member/team /team [members.manage] Team users 32 visible=True locked=False"
             ],
             items.Select(i =>
                 $"{i.Menu}/{i.Page} {i.Path} [{i.Permission}] {i.Label} {i.Icon} {i.Sort} visible={i.Visible} locked={i.Locked}"));
@@ -248,8 +249,8 @@ public sealed class MenuPermissionMigrationTests(PostgresFixture postgres) : IAs
         await using var signedIn = await _db.OpenAppAsync(null, Guid.NewGuid());
         Assert.Equal(25, await DbTestSupport.CountAsync(signedIn, "permissions"));
         Assert.Equal(200, await DbTestSupport.CountAsync(signedIn, "role_permissions"));
-        Assert.Equal(14, await DbTestSupport.CountAsync(signedIn, "menu_pages"));
-        Assert.Equal(14, await DbTestSupport.CountAsync(signedIn, "menu_items"));
+        Assert.Equal(16, await DbTestSupport.CountAsync(signedIn, "menu_pages"));
+        Assert.Equal(16, await DbTestSupport.CountAsync(signedIn, "menu_items"));
     }
 
     [Fact]
@@ -568,7 +569,7 @@ public sealed class MenuPermissionMigrationTests(PostgresFixture postgres) : IAs
         // Nothing was written.
         Assert.Equal(grantedBefore, await DbTestSupport.CountAsync(owner, "role_permissions WHERE is_granted"));
         Assert.Equal(versionBefore, await VersionAsync());
-        Assert.Equal(14, await DbTestSupport.CountAsync(owner, "menu_items"));
+        Assert.Equal(15, await DbTestSupport.CountAsync(owner, "menu_items"));
     }
 
     [Fact]
@@ -682,7 +683,7 @@ public sealed class MenuPermissionMigrationTests(PostgresFixture postgres) : IAs
             PostgresErrorCodes.RaiseException, "menu_item_locked");
         Assert.True(await app.ExecuteScalarAsync<bool>("SELECT site_admin_delete_menu_item(@id)", new { id = workspaces }));
         Assert.False(await app.ExecuteScalarAsync<bool>("SELECT site_admin_delete_menu_item(@id)", new { id = workspaces }));
-        Assert.Equal(12, await DbTestSupport.CountAsync(app, "menu_items"));
+        Assert.Equal(13, await DbTestSupport.CountAsync(app, "menu_items"));
     }
 
     [Fact]

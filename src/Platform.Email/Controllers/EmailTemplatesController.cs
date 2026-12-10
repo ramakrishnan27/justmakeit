@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Platform.Email.DTOs;
 using Platform.Email.Interfaces;
+using Platform.Email.Services;
 using Platform.Helpers.Constants;
 
 namespace Platform.Email.Controllers;
@@ -14,15 +15,15 @@ namespace Platform.Email.Controllers;
 [ApiController]
 [Route("v1/email/templates")]
 [Produces("application/json")]
-public sealed class EmailTemplatesController(IEmailTemplateService templates) : ControllerBase
+public sealed class EmailTemplatesController(IEmailTemplateService templates, IEmailLayoutService layouts) : ControllerBase
 {
     /// <summary>
     /// The preview is the email's HTML in a page of its own, shown by the app in a sandboxed frame. The policy lets it use its own
-    /// inline styles and nothing else: no script, no picture, no request, no form; and <c>sandbox</c> keeps it inert even if the
+    /// inline styles and the pictures of the email itself (as data: addresses) and nothing else: no script, no request, no form; and <c>sandbox</c> keeps it inert even if the
     /// address is opened by itself.
     /// </summary>
     public const string PreviewPolicy =
-        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; sandbox";
+        "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; sandbox";
 
     [HttpGet]
     [Authorize(Policy = PolicyNames.PermissionPrefix + PermissionKeys.EmailTemplatesView)]
@@ -72,6 +73,25 @@ public sealed class EmailTemplatesController(IEmailTemplateService templates) : 
     public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
     {
         await templates.DeleteAsync(id, cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>The canvas of a template drawn with the canvas editor, to open again. <c>layout</c> is null for one written as text.</summary>
+    [HttpGet("{id:guid}/layout")]
+    [Authorize(Policy = PolicyNames.PermissionPrefix + PermissionKeys.EmailTemplatesView)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<EmailLayoutResponse>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetLayout(Guid id, CancellationToken cancellationToken) =>
+        Ok(await layouts.GetTemplateLayoutAsync(id, cancellationToken));
+
+    [HttpPut("{id:guid}/layout")]
+    [Authorize(Policy = PolicyNames.PermissionPrefix + PermissionKeys.EmailTemplatesManage)]
+    [RequestSizeLimit(EmailLibraryRules.MaxLayoutRequestBytes)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> SaveLayout(Guid id, [FromBody] SaveEmailLayoutRequest request, CancellationToken cancellationToken)
+    {
+        await layouts.SaveTemplateLayoutAsync(id, request, cancellationToken);
         return NoContent();
     }
 

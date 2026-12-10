@@ -34,8 +34,8 @@ public sealed class MenuApiTests(PostgresFixture postgres) : AuthApiTestBase(pos
         [.. menu.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("label").GetString()!)];
 
     [Theory]
-    [InlineData("company", "/dashboard,/content-studio,/media-library,/ai-studio,/campaigns,/calendar,/workspaces,/platforms,/team")]
-    [InlineData("agency", "/dashboard,/content-studio,/media-library,/ai-studio,/campaigns,/calendar,/workspaces,/platforms,/team")]
+    [InlineData("company", "/dashboard,/content-studio,/media-library,/ai-studio,/campaigns,/contacts,/calendar,/workspaces,/platforms,/team")]
+    [InlineData("agency", "/dashboard,/content-studio,/media-library,/ai-studio,/campaigns,/contacts,/calendar,/workspaces,/platforms,/team")]
     [InlineData("creator", "/dashboard,/content-studio,/media-library,/ai-studio,/calendar,/workspaces,/platforms")] // a creator works alone: no team permission, so no Team page
     public async Task TheFounder_SeesTheDashboardTheStudioPagesAndTheWorkspacesPage_AndTheTeamPageWhenTheyHoldThePermission(string businessModel, string paths)
     {
@@ -63,7 +63,7 @@ public sealed class MenuApiTests(PostgresFixture postgres) : AuthApiTestBase(pos
         var adminMenu = await ApiTestHost.ReadJsonAsync(await Host.GetAsync("/v1/menu", admin.AccessToken));
         var writerMenu = await ApiTestHost.ReadJsonAsync(await Host.GetAsync("/v1/menu", writerCookie));
 
-        Assert.Equal(["Dashboard", "Content Studio", "Media Library", "AI Studio", "Campaign", "Calendar", "Workspaces", "Platform", "Team"], LabelsIn(adminMenu));
+        Assert.Equal(["Dashboard", "Content Studio", "Media Library", "AI Studio", "Campaign", "Contacts", "Calendar", "Workspaces", "Platform", "Team"], LabelsIn(adminMenu));
         Assert.Equal(["Dashboard", "Content Studio", "Media Library", "AI Studio", "Campaign", "Calendar", "Workspaces", "Platform"], LabelsIn(writerMenu));
     }
 

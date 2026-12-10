@@ -1,18 +1,19 @@
 using System.Text;
-using Platform.Email.DTOs;
-using Platform.Email.Models;
+using Platform.Contact.DTOs;
+using Platform.Contact.Models;
 using Platform.Helpers.Exceptions;
 using Platform.Helpers.Utilities;
 
-namespace Platform.Email.Services;
+namespace Platform.Contact.Services;
 
 /// <summary>What was read from an uploaded file: the rows that are fine, and what is wrong with the others.</summary>
 public sealed record ContactFile(IReadOnlyList<ContactValues> Rows, int Rejected, IReadOnlyList<ContactRowProblem> Problems);
 
 /// <summary>
-/// Reads the customer file (CSV). Every column is required in the header and every value is required in a row; a row with something
-/// wrong is left out and reported, and the others are imported. The organization and the product or client are NOT read from the
-/// file: the server sets them, so a file cannot put a customer into anybody else's list.
+/// Reads the customer file (CSV). Only the Customer Name column has to be there and filled in; the other columns may be left out or
+/// left empty, and columns it does not know are ignored. A row with something wrong is left out and reported, and the others are
+/// imported. The organization and the product or client are NOT read from the file: the server sets them, so a file cannot put a
+/// customer into anybody else's list.
 /// </summary>
 public static class ContactImport
 {
@@ -21,13 +22,13 @@ public static class ContactImport
     public const int MaxProblemsReported = 100;
 
     public const string SampleCsv =
-        "UID,Customer Name,Customer Email,Mobile Number,Location,Product Name,Client Name,Status\r\n" +
-        "C-1001,Asha Raman,asha@example.com,+919876543210,Chennai,Starter plan,Northwind Foods,active\r\n";
+        "Customer Name,Customer Email,Mobile Number,Location,Product Name,Client Name,Status\r\n" +
+        "Asha Raman,asha@example.com,+919876543210,Chennai,Starter plan,Northwind Foods,active\r\n";
 
-    // The columns, each with the headings that mean it. A heading is compared without spaces, punctuation or letter case.
+    // The columns, each with the headings that mean it, in the order of ContactRules.Fields: the name, which is required, first. A
+    // heading is compared without spaces, punctuation or letter case.
     private static readonly (string Label, string[] Names)[] Columns =
     [
-        ("UID", ["uid", "customeruid", "customerid"]),
         ("Customer Name", ["customername", "name", "fullname"]),
         ("Customer Email", ["customeremail", "customeremailid", "email", "emailid", "emailaddress"]),
         ("Mobile Number", ["mobilenumber", "customermobilenumber", "customermobile", "mobile", "phone", "phonenumber"]),
@@ -41,19 +42,21 @@ public static class ContactImport
     {
         var rows = new List<ContactValues>();
         var problems = new List<ContactRowProblem>();
-        var uids = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         var rejected = 0;
-        string[]? headers = null;
+        string?[]? headers = null;
 
         await foreach (var row in CsvReaderHelper.ReadRowsAsync(stream, MaxRows, cancellationToken))
         {
             headers ??= MapColumns(row);
 
             var values = Check(row, headers, out var problem);
-            if (values is not null && !uids.Add(values.Uid))
+            if (values is not null && !seen.Add(ContactIdentity.Of(values.FullName, values.Email, values.Mobile)))
             {
+                problem = values.Email is null
+                    ? "An earlier row of this file has the same name and mobile number."
+                    : "The email address is already used by an earlier row of this file.";
                 values = null;
-                problem = "The UID is already used by an earlier row of this file.";
             }
 
             if (values is not null)
@@ -77,8 +80,8 @@ public static class ContactImport
         return new ContactFile(rows, rejected, problems);
     }
 
-    // The heading in the file that holds each column, in the order of Columns. Every one must be there.
-    private static string[] MapColumns(CsvRow row)
+    // The heading in the file that holds each column, in the order of Columns; null for a column the file does not have.
+    private static string?[] MapColumns(CsvRow row)
     {
         var byName = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var heading in row.Values.Keys)
@@ -86,24 +89,13 @@ public static class ContactImport
             byName.TryAdd(Simplify(heading), heading);
         }
 
-        var found = new string[Columns.Length];
-        var missing = new List<string>();
-        for (var i = 0; i < Columns.Length; i++)
-        {
-            var heading = Columns[i].Names.Where(byName.ContainsKey).Select(name => byName[name]).FirstOrDefault();
-            if (heading is null)
-            {
-                missing.Add(Columns[i].Label);
-            }
-            else
-            {
-                found[i] = heading;
-            }
-        }
+        var found = Columns
+            .Select(column => column.Names.Where(byName.ContainsKey).Select(name => byName[name]).FirstOrDefault())
+            .ToArray();
 
-        return missing.Count == 0
+        return found[0] is not null
             ? found
-            : throw new BadRequestException($"The file is missing these columns: {string.Join(", ", missing)}.", "csv_missing_columns");
+            : throw new BadRequestException($"The file is missing these columns: {Columns[0].Label}.", "csv_missing_columns");
     }
 
     private static string Simplify(string heading)
@@ -120,10 +112,11 @@ public static class ContactImport
         return name.ToString();
     }
 
-    private static ContactValues? Check(CsvRow row, string[] headers, out string? problem)
+    private static ContactValues? Check(CsvRow row, string?[] headers, out string? problem)
     {
         string? first = null;
-        var values = ContactRules.Check([.. headers.Select(row.Get)], (_, message) => first ??= message);
+        var values = ContactRules.Check(
+            [.. headers.Select(heading => heading is null ? null : row.Get(heading))], (_, message) => first ??= message);
         problem = first;
         return values;
     }

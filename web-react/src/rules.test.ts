@@ -79,9 +79,14 @@ describe('frontend rules', () => {
     expect(drawn).toBeGreaterThan(restored);
   });
 
-  it('keeps the two page tables the only places that import a page lazily', () => {
-    const tables = [join(sourceRoot, 'navigation', 'pages.ts'), join(sourceRoot, 'navigation', 'adminPages.ts')];
-    expectNone(/\blazy\s*\(/, sources.filter((file) => !tables.includes(file)));
+  it('keeps the two page tables, and the loader of the canvas editor, the only places that load something lazily', () => {
+    // The canvas editor is not a page: it is a heavy part of the email editors, fetched only when a person chooses to draw an email.
+    const allowed = [
+      join(sourceRoot, 'navigation', 'pages.ts'),
+      join(sourceRoot, 'navigation', 'adminPages.ts'),
+      join(sourceRoot, 'features', 'emailDesign', 'LazyDesignStudio.tsx'),
+    ];
+    expectNone(/\blazy\s*\(/, sources.filter((file) => !allowed.includes(file)));
   });
 });
 

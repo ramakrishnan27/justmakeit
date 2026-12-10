@@ -2,12 +2,12 @@ using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Platform.Email.DTOs;
-using Platform.Email.Interfaces;
-using Platform.Email.Services;
+using Platform.Contact.DTOs;
+using Platform.Contact.Interfaces;
+using Platform.Contact.Services;
 using Platform.Helpers.Constants;
 
-namespace Platform.Email.Controllers;
+namespace Platform.Contact.Controllers;
 
 /// <summary>The upload form: one CSV file for one product or client.</summary>
 public sealed class ContactImportForm

@@ -19,6 +19,8 @@ public sealed class CampaignSenderTests
     private static readonly Guid Workspace = Guid.NewGuid();
 
     private readonly ICampaignSendRepository _repository = Substitute.For<ICampaignSendRepository>();
+    private readonly IEmailImageRepository _images = NoImages();
+
     private readonly ISmtpTransport _transport = Substitute.For<ISmtpTransport>();
     private readonly ISmtpPasswordProtector _protector = Substitute.For<ISmtpPasswordProtector>();
     private readonly EmailOptions _options = new() { PublicBaseUrl = "https://mail.example.com/", EncryptionKey = new string('k', 40) };
@@ -63,10 +65,19 @@ public sealed class CampaignSenderTests
         });
     }
 
+    private static IEmailImageRepository NoImages()
+    {
+        var images = Substitute.For<IEmailImageRepository>();
+        images.LoadAsync(default, default, default!, default).ReturnsForAnyArgs([]);
+        return images;
+    }
+
     private IUnsubscribeTokens Tokens => new UnsubscribeTokens(Options.Create(_options));
 
+    private ITrackingTokens Tracking => new TrackingTokens(Options.Create(_options));
+
     private Task<int> Run() => new CampaignSender(
-        _repository, _transport, _protector, Tokens, Options.Create(_options), NullLogger<CampaignSender>.Instance)
+        _repository, _images, _transport, _protector, Tokens, Tracking, Options.Create(_options), NullLogger<CampaignSender>.Instance)
         .ProcessDueAsync(default);
 
     private Delivery Recipient(string email, int attempts = 0)
@@ -100,6 +111,56 @@ public sealed class CampaignSenderTests
         await _repository.Received(1).MarkSentAsync(Agency, Campaign, first.Id, Arg.Any<CancellationToken>());
         await _repository.Received(1).MarkSentAsync(Agency, Campaign, second.Id, Arg.Any<CancellationToken>());
         await _repository.Received(1).CompleteAsync(Agency, Campaign, Arg.Any<CancellationToken>());
+    }
+
+    private const string Linked =
+        """{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Visit","marks":[{"type":"link","attrs":{"href":"https://shop.example.com/a?x=1&y=2"}}]},{"type":"text","text":"Write","marks":[{"type":"link","attrs":{"href":"mailto:help@example.com"}}]},{"type":"text","text":" https://shop.example.com/a?x=1&y=2"}]}]}""";
+
+    [Fact]
+    public async Task WithAPublicAddress_LinksAndOpensAreTracked()
+    {
+        _job.BodyDoc = Linked;
+        var link = Guid.NewGuid();
+        _repository.EnsureLinksAsync(default, default, default, default!, default).ReturnsForAnyArgs(
+            new Dictionary<string, Guid> { ["https://shop.example.com/a?x=1&y=2"] = link });
+        var delivery = Recipient("a@example.com");
+
+        await Run();
+
+        var html = Assert.Single(_sent).HtmlBody!;
+        Assert.Contains($"href=\"https://mail.example.com/t/c/{Tracking.Click(Agency, delivery.Id, link)}\"", html);
+        Assert.Contains($"src=\"https://mail.example.com/t/o/{Tracking.Open(Agency, delivery.Id)}\"", html);
+        // A mail address, the unsubscribe link and an address merely written as text stay as they are.
+        Assert.Contains("href=\"mailto:help@example.com\"", html);
+        Assert.Contains($"href=\"https://mail.example.com/u/{Tokens.Create(Agency, delivery.Id)}\"", html);
+        Assert.Contains(" https://shop.example.com/a?x=1&amp;y=2", html);
+        Assert.DoesNotContain("href=\"https://shop.example.com", html);
+        await _repository.Received(1).EnsureLinksAsync(
+            Agency, Campaign, Workspace,
+            Arg.Is<IReadOnlyList<string>>(urls => urls.SequenceEqual(new[] { "https://shop.example.com/a?x=1&y=2" })),
+            Arg.Any<CancellationToken>());
+        await _repository.Received(1).MarkTrackedAsync(Agency, delivery.Id, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("http://localhost:5080")]
+    [InlineData("http://mail.example.com")]
+    [InlineData("https://localhost")]
+    [InlineData("https://192.168.1.10")]
+    public async Task WithAnAddressRecipientsCannotReach_NothingIsTracked_AndLinksAreAsWritten(string address)
+    {
+        _options.PublicBaseUrl = address;
+        _job.BodyDoc = Linked;
+        Recipient("a@example.com");
+
+        await Run();
+
+        var html = Assert.Single(_sent).HtmlBody!;
+        Assert.Contains("href=\"https://shop.example.com/a?x=1&amp;y=2\"", html);
+        Assert.DoesNotContain("/t/c/", html);
+        Assert.DoesNotContain("<img", html);
+        await _repository.DidNotReceiveWithAnyArgs().EnsureLinksAsync(default, default, default, default!, default);
+        await _repository.DidNotReceiveWithAnyArgs().MarkTrackedAsync(default, default, default);
     }
 
     [Fact]

@@ -4,7 +4,7 @@ using Platform.Helpers.Tenancy;
 
 namespace Platform.Email.Services;
 
-/// <summary>What the campaign and contact services check before they do anything.</summary>
+/// <summary>What the campaign service checks before it does anything.</summary>
 internal static class CampaignAccess
 {
     /// <summary>

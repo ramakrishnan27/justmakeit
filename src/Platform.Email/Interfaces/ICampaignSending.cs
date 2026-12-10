@@ -33,6 +33,13 @@ public interface ICampaignSendRepository
     /// </summary>
     Task<Delivery?> ClaimDeliveryAsync(Guid agencyId, Guid campaignId, CancellationToken cancellationToken);
 
+    /// <summary>The row of each web address of a campaign, made if it is not there, by address.</summary>
+    Task<IReadOnlyDictionary<string, Guid>> EnsureLinksAsync(
+        Guid agencyId, Guid campaignId, Guid workspaceId, IReadOnlyList<string> urls, CancellationToken cancellationToken);
+
+    /// <summary>Notes that a recipient's email carries tracking.</summary>
+    Task MarkTrackedAsync(Guid agencyId, Guid deliveryId, CancellationToken cancellationToken);
+
     Task MarkSentAsync(Guid agencyId, Guid campaignId, Guid deliveryId, CancellationToken cancellationToken);
 
     Task MarkFailedAsync(Guid agencyId, Guid deliveryId, string? error, CancellationToken cancellationToken);
@@ -72,6 +79,30 @@ public interface IUnsubscribeTokens
     string Create(Guid agencyId, Guid deliveryId);
 
     bool TryRead(string token, out Guid agencyId, out Guid deliveryId);
+}
+
+/// <summary>
+/// What the tracking links of an email record. The organization comes from the signed link, never from a session. One recipient's
+/// opens and clicks are each counted only up to a limit, so a link opened in a loop cannot fill the database.
+/// </summary>
+public interface ITrackingRepository
+{
+    Task RecordOpenAsync(Guid agencyId, Guid deliveryId, CancellationToken cancellationToken);
+
+    /// <summary>Records the click and answers where the link goes, or null when there is no such link.</summary>
+    Task<string?> FollowAsync(Guid agencyId, Guid deliveryId, Guid linkId, CancellationToken cancellationToken);
+}
+
+/// <summary>The secret part of the open picture and of each tracked link: signed, so neither can be made up or changed.</summary>
+public interface ITrackingTokens
+{
+    string Open(Guid agencyId, Guid deliveryId);
+
+    string Click(Guid agencyId, Guid deliveryId, Guid linkId);
+
+    bool TryReadOpen(string token, out Guid agencyId, out Guid deliveryId);
+
+    bool TryReadClick(string token, out Guid agencyId, out Guid deliveryId, out Guid linkId);
 }
 
 public interface ICampaignSender

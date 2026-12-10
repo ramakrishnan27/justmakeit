@@ -4,7 +4,7 @@ using Platform.Infrastructure.Data;
 
 namespace Platform.Email.Repositories;
 
-/// <summary>The two questions the campaign and contact repositories share.</summary>
+/// <summary>The two questions asked before anything is done with a campaign.</summary>
 public abstract class CampaignAccessRepository(IDbConnectionFactory connections) : ICampaignAccessRepository
 {
     protected IDbConnectionFactory Connections { get; } = connections;

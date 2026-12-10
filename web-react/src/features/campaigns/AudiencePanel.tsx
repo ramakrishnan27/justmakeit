@@ -182,7 +182,7 @@ export function AudiencePanel({
         <strong className="audience-number">{count === null ? '…' : formatNumber(count)}</strong>
         <span className="muted small">{count === null ? 'Counting' : `≈ ${share}% of reachable`}</span>
         {canSeeContacts ? (
-          <Link className="small" to={`/campaigns/contacts?workspace=${workspaceId}`}>
+          <Link className="small" to={`/contacts?workspace=${workspaceId}`}>
             View Details →
           </Link>
         ) : null}
@@ -194,7 +194,7 @@ export function AudiencePanel({
           {canSeeContacts ? (
             <>
               {' '}
-              <Link to={`/campaigns/contacts?workspace=${workspaceId}`}>Upload contacts</Link>
+              <Link to={`/contacts?workspace=${workspaceId}`}>Upload contacts</Link>
             </>
           ) : null}
         </p>

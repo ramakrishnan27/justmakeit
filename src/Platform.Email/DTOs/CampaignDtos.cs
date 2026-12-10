@@ -170,7 +170,11 @@ public sealed class CampaignTimeRequest
 /// <param name="Waiting">Recipients still to be sent to.</param>
 /// <param name="Problem">Why it stopped, as a code. Null while all is well.</param>
 /// <param name="Detail">What the mail server said, when it said something.</param>
-public sealed record CampaignSendResponse(int Sent, int Failed, int Waiting, string? Problem, string? Detail);
+/// <param name="Tracked">Sent emails that carry tracking: the ones whose opening can be known.</param>
+/// <param name="Opened">Recipients who opened the email.</param>
+/// <param name="Clicked">Recipients who followed a link of it.</param>
+public sealed record CampaignSendResponse(
+    int Sent, int Failed, int Waiting, string? Problem, string? Detail, int Tracked = 0, int Opened = 0, int Clicked = 0);
 
 /// <param name="Recipients">How many email addresses the audience reaches now.</param>
 /// <param name="Send">Null until something has been sent or tried.</param>

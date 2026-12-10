@@ -179,9 +179,32 @@ public sealed class MailKitSmtpTransport(IOptions<EmailOptions> options) : ISmtp
         // The sender's domain, not the name of the machine the API happens to run on, which the default would give away.
         mime.MessageId = MimeUtils.GenerateMessageId(EmailAddressHelper.GetDomain(message.FromEmail));
         var plain = new TextPart("plain") { Text = message.Body };
-        mime.Body = message.HtmlBody is null
-            ? plain
-            : new MultipartAlternative { plain, new TextPart("html") { Text = message.HtmlBody } };
+        if (message.HtmlBody is null)
+        {
+            mime.Body = plain;
+        }
+        else if (message.InlineImages.Count == 0)
+        {
+            mime.Body = new MultipartAlternative { plain, new TextPart("html") { Text = message.HtmlBody } };
+        }
+        else
+        {
+            // The HTML and its pictures go together as one related part, so a mail app shows the pictures in place.
+            var related = new MultipartRelated { Root = new TextPart("html") { Text = message.HtmlBody } };
+            foreach (var image in message.InlineImages)
+            {
+                var part = new MimePart(ContentType.Parse(image.ContentType))
+                {
+                    Content = new MimeContent(new MemoryStream(image.Data)),
+                    ContentTransferEncoding = ContentEncoding.Base64,
+                    ContentId = image.ContentId,
+                    ContentDisposition = new ContentDisposition(ContentDisposition.Inline)
+                };
+                related.Add(part);
+            }
+
+            mime.Body = new MultipartAlternative { plain, related };
+        }
         if (message.UnsubscribeUrl is { } unsubscribe)
         {
             mime.Headers.Add(HeaderId.ListUnsubscribe, $"<{unsubscribe}>");

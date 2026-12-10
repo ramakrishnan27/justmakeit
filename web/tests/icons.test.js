@@ -9,7 +9,7 @@ const serverIcons = [...(serverSource.match(/All\s*=\s*\[([^\]]*)\]/s)?.[1] ?? '
 
 describe('iconNames', () => {
   it('finds the icons the server accepts', () => {
-    assert.equal(serverIcons.length, 14);
+    assert.equal(serverIcons.length, 15);
   });
 
   it('are exactly the icons the server accepts, in the same order', () => {

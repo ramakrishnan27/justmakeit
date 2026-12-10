@@ -20,6 +20,9 @@ public sealed record SmtpMessage(string FromName, string FromEmail, string? Repl
 
     /// <summary>Where the recipient unsubscribes. Written into the headers, so mail clients can offer it.</summary>
     public string? UnsubscribeUrl { get; init; }
+
+    /// <summary>The pictures the HTML shows with <c>cid:</c> addresses. They are sent inside the message, so no address of ours is needed.</summary>
+    public IReadOnlyList<SmtpInlineImage> InlineImages { get; init; } = [];
 }
 
 /// <summary>Why a message was not handed over.</summary>

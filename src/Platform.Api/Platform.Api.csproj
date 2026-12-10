@@ -9,6 +9,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Platform.Contact\Platform.Contact.csproj" />
     <ProjectReference Include="..\Platform.Content\Platform.Content.csproj" />
     <ProjectReference Include="..\Platform.Core\Platform.Core.csproj" />
     <ProjectReference Include="..\Platform.Email\Platform.Email.csproj" />

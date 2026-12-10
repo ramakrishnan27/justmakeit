@@ -17,6 +17,8 @@ namespace Platform.Email.Services;
 /// </summary>
 public sealed class EmailTemplateService(
     IEmailTemplateRepository repository,
+    IEmailImageRepository images,
+    IEmailLayoutRepository layouts,
     ITenantContext tenant,
     ILogger<EmailTemplateService> logger) : IEmailTemplateService
 {
@@ -67,6 +69,7 @@ public sealed class EmailTemplateService(
         var workspaceId = request.WorkspaceId!.Value;
         await RequireWorkspaceAsync(agencyId, userId, workspaceId, cancellationToken);
         await RequireEmailEnabledAsync(agencyId, userId, cancellationToken);
+        await EmailImageAccess.RequireReferencedAsync(images, agencyId, userId, workspaceId, values!.BodyDoc, cancellationToken);
 
         var id = Guid.NewGuid();
         Check(await repository.InsertAsync(agencyId, userId, workspaceId, id, values!, cancellationToken));
@@ -78,7 +81,7 @@ public sealed class EmailTemplateService(
     public async Task<EmailTemplateResponse> UpdateAsync(Guid id, SaveEmailTemplateRequest request, CancellationToken cancellationToken)
     {
         var (agencyId, userId) = Require(PermissionKeys.EmailTemplatesManage, "write email templates");
-        await RequireTemplateAsync(agencyId, userId, id, cancellationToken);
+        var current = await RequireTemplateAsync(agencyId, userId, id, cancellationToken);
 
         var errors = new ValidationErrors();
         var values = EmailTemplateRules.Check(request, errors);
@@ -89,6 +92,7 @@ public sealed class EmailTemplateService(
 
         errors.ThrowIfAny();
         await RequireEmailEnabledAsync(agencyId, userId, cancellationToken);
+        await EmailImageAccess.RequireReferencedAsync(images, agencyId, userId, current.WorkspaceId, values!.BodyDoc, cancellationToken);
 
         Check(await repository.UpdateAsync(agencyId, userId, id, values!, request.ExpectedUpdatedAt!.Value, cancellationToken));
 
@@ -114,6 +118,8 @@ public sealed class EmailTemplateService(
             }
 
             Check(result);
+            // A drawn template keeps its canvas in the copy, so the copy opens in the canvas editor too.
+            await layouts.CopyAsync(agencyId, userId, EmailLayoutKind.Template, id, copyId, cancellationToken);
             logger.LogInformation("User {UserId} copied email template {TemplateId} as {CopyId}", userId, id, copyId);
             return ToResponse(await RequireTemplateAsync(agencyId, userId, copyId, cancellationToken));
         }
@@ -136,7 +142,8 @@ public sealed class EmailTemplateService(
     {
         var (agencyId, userId) = Require(PermissionKeys.EmailTemplatesView, "see email templates");
         var row = await RequireTemplateAsync(agencyId, userId, id, cancellationToken);
-        return EmailRenderer.ToHtml(row.Subject, row.PreviewText, Parse(row.BodyDoc));
+        var sources = await EmailImageAccess.PreviewSourcesAsync(images, agencyId, userId, row.BodyDoc, cancellationToken);
+        return EmailRenderer.ToHtml(row.Subject, row.PreviewText, Parse(row.BodyDoc), imageSource: sources);
     }
 
     // The endpoint's policy has already looked at the access token; this is the same rule again, so no other caller can skip it.

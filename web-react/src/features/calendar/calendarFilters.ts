@@ -16,7 +16,7 @@ export type CalendarView = (typeof VIEWS)[number]['value'];
 export type CalendarPlatform = SocialPlatform | 'email';
 const PLATFORM_CHOICES: readonly CalendarPlatform[] = [...SOCIAL_PLATFORMS, 'email'];
 
-/** The status chips. A post being published counts as scheduled: it has not gone out yet. */
+/** The statuses that can be chosen. A post being published counts as scheduled: it has not gone out yet. */
 export const STATUS_CHIPS = [
   { value: 'draft', label: 'Draft' },
   { value: 'scheduled', label: 'Scheduled' },

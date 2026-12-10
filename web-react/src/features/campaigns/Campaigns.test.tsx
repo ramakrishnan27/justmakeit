@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { RichDoc } from '@/api/content';
 import { PERMISSIONS } from '@/access/permissions';
 import { docFromText, plainText } from '@/features/content/richText/doc';
-import { campaign, campaignPermissions, campaignServer, contact } from '@/test/campaigns';
+import { campaign, campaignPermissions, campaignServer } from '@/test/campaigns';
 import { emailTemplate } from '@/test/emailTemplates';
 import { renderApp } from '@/test/renderApp';
 
@@ -79,8 +79,8 @@ describe('the campaign list', () => {
 });
 
 describe('what sending did', () => {
-  const progress = { sent: 1, failed: 0, waiting: 4, problem: null, detail: null };
-  const refused = { sent: 0, failed: 0, waiting: 2, problem: 'authentication_failed', detail: '535 bad credentials' };
+  const progress = { sent: 1, failed: 0, waiting: 4, tracked: 0, opened: 0, clicked: 0, problem: null, detail: null };
+  const refused = { sent: 0, failed: 0, waiting: 2, tracked: 0, opened: 0, clicked: 0, problem: 'authentication_failed', detail: '535 bad credentials' };
 
   it('is shown in the list, and a send under way can be stopped', async () => {
     const { server } = await open('/campaigns', { campaigns: [campaign('c1', { status: 'sending', send: progress })] });
@@ -101,9 +101,58 @@ describe('what sending did', () => {
 
     expect(screen.getByText('The mail server did not accept the username or password.')).toBeTruthy();
     expect(screen.getByText('The mail server said: 535 bad credentials')).toBeTruthy();
-    expect(screen.getByLabelText(/Campaign Name/).matches(':disabled')).toBe(true);
+    // Not yet sent to everybody, so it can still be edited; its time and its product or client wait for the draft.
+    expect(screen.getByLabelText(/Campaign Name/).matches(':disabled')).toBe(false);
+    expect(screen.getByLabelText('Date').matches(':disabled')).toBe(true);
     click('Back to draft');
-    await waitFor(() => expect(screen.getByLabelText(/Campaign Name/).matches(':disabled')).toBe(false));
+    await waitFor(() => expect(screen.getByLabelText('Date').matches(':disabled')).toBe(false));
+  });
+
+  describe('who opened it', () => {
+    const tracked = { sent: 4, failed: 0, waiting: 0, tracked: 4, opened: 3, clicked: 1, problem: null, detail: null };
+
+    it('shows how many opened and clicked in the list, as a link to the log', async () => {
+      await open('/campaigns', { campaigns: [campaign('c1', { status: 'sent', send: tracked })] });
+      await screen.findByRole('link', { name: 'Campaign c1' });
+
+      const line = screen.getByTestId('engagement');
+      expect(line.textContent).toBe('Opened 3 of 4 (75%) · Clicked 1 (25%)');
+      expect(within(line).getByRole('link').getAttribute('href')).toBe('/campaigns/c1/log');
+    });
+
+    it('is plain text for someone who may not see the log (it names recipients)', async () => {
+      await open('/campaigns', {
+        campaigns: [campaign('c1', { status: 'sent', send: tracked })],
+        permissions: without(PERMISSIONS.contactsView),
+      });
+      await screen.findByRole('link', { name: 'Campaign c1' });
+
+      const line = screen.getByTestId('engagement');
+      expect(line.textContent).toBe('Opened 3 of 4 (75%) · Clicked 1 (25%)');
+      expect(within(line).queryByRole('link')).toBeNull();
+    });
+
+    it('says when the mails carried no tracking, and says nothing when nothing was sent', async () => {
+      await open('/campaigns', {
+        campaigns: [
+          campaign('c1', { status: 'sent', send: { ...tracked, tracked: 0, opened: 0, clicked: 0 } }),
+          campaign('c2', { status: 'sending', send: { ...tracked, sent: 0, waiting: 4, tracked: 0, opened: 0, clicked: 0 } }),
+          campaign('c3'),
+        ],
+      });
+      await screen.findByRole('link', { name: 'Campaign c1' });
+
+      const lines = screen.getAllByTestId('engagement');
+      expect(lines.map((line) => line.textContent)).toEqual(['Opens not tracked']);
+    });
+
+    it('is under the counts in the editor too', async () => {
+      await open('/campaigns/c1', { campaigns: [campaign('c1', { status: 'sent', send: tracked })] });
+      await screen.findByRole('heading', { level: 1, name: 'Email Campaign' });
+
+      expect(screen.getByText('4 sent')).toBeTruthy();
+      expect(screen.getByText('Opened 3 of 4 (75%) · Clicked 1 (25%)')).toBeTruthy();
+    });
   });
 
   it('offers nothing to take back once sent', async () => {
@@ -150,7 +199,7 @@ describe('writing a campaign', () => {
     click('Save Campaign');
 
     expect(screen.getByText('Campaign name is required.')).toBeTruthy();
-    expect(screen.getByText('Subject line is required.')).toBeTruthy();
+    expect(screen.queryByText('Subject line is required.')).toBeNull();
     expect(server.requests).not.toContain('POST /v1/campaigns');
   });
 
@@ -169,114 +218,58 @@ describe('writing a campaign', () => {
     expect((screen.getByLabelText(/Subject Line/) as HTMLInputElement).value).toBe('Subject t1');
   });
 
-  it('is read only when scheduled', async () => {
-    await open('/campaigns/c1', { campaigns: [campaign('c1', { status: 'scheduled', scheduledAt: '2027-01-05T09:00:00Z' })] });
+  it('can be edited while scheduled, and the time and the product stay as they are', async () => {
+    const { server } = await open('/campaigns/c1', {
+      campaigns: [campaign('c1', { status: 'scheduled', scheduledAt: '2027-01-05T09:00:00Z' })],
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Email Campaign' });
+
+    expect(screen.getByLabelText(/Campaign Name/).matches(':disabled')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Save Campaign' }).matches(':disabled')).toBe(false);
+    expect(screen.getByLabelText('Date').matches(':disabled')).toBe(true);
+    expect(screen.getByLabelText(/Choose /).matches(':disabled')).toBe(true);
+
+    fireEvent.change(screen.getByLabelText(/Campaign Name/), { target: { value: 'Renamed' } });
+    click('Save Campaign');
+    expect(await screen.findByText('Campaign saved.')).toBeTruthy();
+    expect(server.requests).toContain('PUT /v1/campaigns/c1');
+
+    click('Back to draft');
+    await waitFor(() => expect(screen.getByLabelText('Date').matches(':disabled')).toBe(false));
+  });
+
+  it.each(['sent', 'sending'] as const)('is read only once %s', async (status) => {
+    await open('/campaigns/c1', { campaigns: [campaign('c1', { status, send: { sent: 1, failed: 0, waiting: 0, tracked: 0, opened: 0, clicked: 0, problem: null, detail: null } })] });
     await screen.findByRole('heading', { level: 1, name: 'Email Campaign' });
 
     expect(screen.getByLabelText(/Campaign Name/).matches(':disabled')).toBe(true);
     expect(screen.getByRole('button', { name: 'Save Campaign' }).matches(':disabled')).toBe(true);
-    click('Back to draft');
-    await waitFor(() => expect(screen.getByLabelText(/Campaign Name/).matches(':disabled')).toBe(false));
-  });
-});
-
-describe('contacts', () => {
-  it('lists them and uploads a file, saying which rows were left out', async () => {
-    const { server } = await open('/campaigns/contacts', { contacts: [contact('p1')] });
-    expect(await screen.findByText('p1@example.com')).toBeTruthy();
-
-    click(/Upload Contacts/);
-    const dialog = within(screen.getByRole('dialog'));
-    expect(dialog.getByRole('link', { name: 'Download a sample file' }).getAttribute('href')).toBe('/v1/contacts/sample');
-    fireEvent.change(dialog.getByLabelText(/CSV file/), { target: { files: [new File(['UID\n1'], 'c.csv', { type: 'text/csv' })] } });
-    fireEvent.click(dialog.getByRole('button', { name: 'Upload' }));
-
-    expect(await dialog.findByText('2 added, 1 updated, 1 left out.')).toBeTruthy();
-    expect(dialog.getByText('Row 4: Customer Email is not an email address.')).toBeTruthy();
-    expect(server.requests).toContain('POST /v1/contacts/import');
   });
 
-  const inDialog = () => within(screen.getByRole('dialog'));
-  const fill = (label: string, value: string) => fireEvent.change(inDialog().getByLabelText(label), { target: { value } });
-
-  it('adds one contact by hand, starting from the product name', async () => {
-    const { server } = await open('/campaigns/contacts');
-    await screen.findByText(/No contacts have been uploaded/);
-
-    click('Add Contact');
-    expect((inDialog().getByLabelText('Product name') as HTMLInputElement).value).toBe('Main');
-    fireEvent.click(inDialog().getByRole('button', { name: 'Add contact' }));
-    expect(inDialog().getByText('UID is required.')).toBeTruthy();
-    expect(server.requests).not.toContain('POST /v1/contacts');
-
-    fill('UID', 'C-9');
-    fill('Customer name', 'Mala');
-    fill('Customer email', 'mala@example.com');
-    fill('Mobile number', '9876543210');
-    fill('Location', 'Salem');
-    fill('Client name', 'RK');
-    // Each message went when its field was filled in, and the line above the form with the last one.
-    expect(inDialog().queryByText(/is required/)).toBeNull();
-    expect(inDialog().queryByText('Fill in what is marked below.')).toBeNull();
-    fireEvent.click(inDialog().getByRole('button', { name: 'Add contact' }));
-
-    expect(await screen.findByText('Mala was added.')).toBeTruthy();
-    expect(await screen.findByText('mala@example.com')).toBeTruthy();
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(server.bodies.find((entry) => entry.route === 'POST /v1/contacts')?.body).toMatchObject({
-      workspaceId: 'w1',
-      uid: 'C-9',
-      productName: 'Main',
-      status: 'active',
+  it('puts Edit in the menu for a draft, a scheduled and a failed campaign, and only Open for one sent or being sent', async () => {
+    await open('/campaigns', {
+      campaigns: [
+        campaign('d1', { status: 'draft' }),
+        campaign('s1', { status: 'scheduled', scheduledAt: '2027-01-05T09:00:00Z' }),
+        campaign('f1', { status: 'failed' }),
+        campaign('t1', { status: 'sent' }),
+        campaign('g1', { status: 'sending' }),
+      ],
     });
-  });
+    await screen.findByRole('link', { name: 'Campaign d1' });
 
-  it('edits a contact with the version it loaded', async () => {
-    const { server } = await open('/campaigns/contacts', { contacts: [contact('p1', { status: 'unsubscribed' })] });
-    await screen.findByText('p1@example.com');
-
-    click('Edit Person p1');
-    expect(inDialog().getByRole('button', { name: 'Save changes' }).matches(':disabled')).toBe(true);
-    fill('Location', 'Madurai');
-    fill('Status', 'active');
-    expect(inDialog().getByText(/asked to receive your email again/)).toBeTruthy();
-    fireEvent.click(inDialog().getByRole('button', { name: 'Save changes' }));
-
-    expect(await screen.findByText('Person p1 was saved.')).toBeTruthy();
-    expect(await screen.findByText('Madurai')).toBeTruthy();
-    const sent = server.bodies.find((entry) => entry.route === 'PUT /v1/contacts/p1')?.body;
-    expect(sent).toMatchObject({ location: 'Madurai', status: 'active', expectedUpdatedAt: contact('p1').updatedAt });
-    expect('workspaceId' in (sent ?? {})).toBe(false);
-  });
-
-  it('keeps the form open and says why when the UID is taken', async () => {
-    await open('/campaigns/contacts', { contacts: [contact('p1')] });
-    await screen.findByText('p1@example.com');
-
-    click('Add Contact');
-    for (const label of ['UID', 'Customer name', 'Customer email', 'Mobile number', 'Location', 'Client name']) {
-      fill(label, label === 'UID' ? 'U-p1' : 'x');
-    }
-    fireEvent.click(inDialog().getByRole('button', { name: 'Add contact' }));
-
-    expect(await inDialog().findByText('There is already a contact with that UID here.')).toBeTruthy();
-    expect((inDialog().getByLabelText('UID') as HTMLInputElement).value).toBe('U-p1');
-  });
-
-  it('draws no add, edit, upload or delete without contacts.manage', async () => {
-    await open('/campaigns/contacts', { contacts: [contact('p1')], permissions: without(PERMISSIONS.contactsManage) });
-    await screen.findByText('p1@example.com');
-
-    expect(screen.queryByRole('button', { name: /Upload Contacts/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Add Contact/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Edit/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Delete/ })).toBeNull();
-  });
-
-  it('is not mounted without contacts.view', async () => {
-    const { server } = await open('/campaigns/contacts', { permissions: without(PERMISSIONS.contactsView) });
-
-    expect(await screen.findByText(/do not have access/i)).toBeTruthy();
-    expect(server.requests).toEqual([]);
+    const first = async (id: string) => {
+      click(`Actions for Campaign ${id}`);
+      const label = screen.getAllByRole('menuitem')[0]?.textContent;
+      click(`Actions for Campaign ${id}`);
+      return label;
+    };
+    expect([await first('d1'), await first('s1'), await first('f1'), await first('t1'), await first('g1')]).toEqual([
+      'Edit',
+      'Edit',
+      'Edit',
+      'Open',
+      'Open',
+    ]);
   });
 });

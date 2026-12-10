@@ -15,24 +15,28 @@ import { workspaceWords } from '@/lib/roles';
 import { useMember } from '@/session/SessionContext';
 import { CalendarFilterBar, CreateEventMenu, MonthPicker } from './CalendarToolbar';
 import { DayView, MonthView, WeekView, type ViewProps } from './CalendarViews';
-import { CreateEventDialog } from './CreateEventDialog';
+import { ContextMenu, type Contexts, type MenuChoice } from './ContextMenu';
+import { CreateEventDialog, EventKindIcon } from './CreateEventDialog';
 import { DayPanel, type PanelAction } from './DayPanel';
 import { itemTitle, type Dragging } from './EventChip';
 import { MoveDialog } from './MoveDialog';
 import { QuickStats } from './QuickStats';
 import { VIEWS, filtersFromSearch, searchFromFilters, type CalendarFilters } from './calendarFilters';
 import {
+  actionsOf,
   byDay,
   canDrag,
+  cancelLabel,
   droppedAt,
   isCampaign,
   matching,
   merged,
+  dayOf,
   moveKindOf,
   type CalendarAbilities,
   type CalendarEntry,
 } from './calendarItems';
-import { addDays, addMonths, dayKey, longDayLabel, monthGrid, monthLabel, rangeOf, shortDayLabel, timeLabel, weekLabel } from './dates';
+import { addDays, addMonths, dayKey, longDayLabel, monthGrid, monthLabel, rangeOf, sameMonth, shortDayLabel, startTime, timeLabel, weekLabel } from './dates';
 import { shownData, useCalendar, useCampaignCalendar } from './useCalendar';
 
 const stepWords = { month: 'month', week: 'week', day: 'day' } as const;
@@ -94,7 +98,10 @@ export default function CalendarPage() {
   const [problem, setProblem] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [dragged, setDragged] = useState<CalendarEntry | null>(null);
-  const [creating, setCreating] = useState<string | null>(null);
+  const [creating, setCreating] = useState<{ day: string; hour?: number } | null>(null);
+  /** The day (and hour) or the entry whose menu is open. */
+  const [menu, setMenu] = useState<{ day: string; hour?: number } | { id: string } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
   const [moving, setMoving] = useState<CalendarEntry | null>(null);
   const [deleting, setDeleting] = useState<CalendarEntry | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
@@ -177,7 +184,9 @@ export default function CalendarPage() {
     } else if (action === 'unschedule') {
       void run(item, async () => {
         await (isCampaign(item) ? campaignApi.unschedule(item.id) : content.unschedule(item.id));
-        return `${name} was taken back to a draft.`;
+        return isCampaign(item) && item.status === 'publishing'
+          ? `Sending ${name} was stopped. It is a draft again.`
+          : `${name} was taken back to a draft.`;
       });
     } else if (isCampaign(item)) {
       void run(item, async () => {
@@ -221,7 +230,88 @@ export default function CalendarPage() {
   const step = (direction: 1 | -1) =>
     change({ date: view === 'month' ? addMonths(date, direction) : addDays(date, direction * (view === 'week' ? 7 : 1)) });
 
+  /** Selects the day a menu was opened on, unless that would turn the page to another month and take the menu with it. */
+  function selectForMenu(day: string) {
+    if (day !== date && sameMonth(day, date)) {
+      change({ date: day });
+    }
+  }
+
+  const context: Contexts = {
+    openDay: (day, hour) => {
+      // Nothing to offer someone who may only look: the browser's own menu shows.
+      if (!canCreate && !writesCampaigns) {
+        return false;
+      }
+      selectForMenu(day);
+      setMenu({ day, hour });
+      return true;
+    },
+    openItem: (item) => {
+      selectForMenu(dayOf(item));
+      setMenu({ id: item.id });
+      return true;
+    },
+    dayMenu: (day, hour) => (menu && 'day' in menu && menu.day === day && menu.hour === hour ? dayMenu(day, hour) : null),
+    itemMenu: (item) => (menu && 'id' in menu && menu.id === item.id ? itemMenu(item) : null),
+  };
+
+  /** What can be started on a day. Nothing can be scheduled on a day that is over. */
+  function dayMenu(day: string, hour?: number) {
+    const over = day < today;
+    const choices: MenuChoice[] = [];
+    if (canCreate) {
+      choices.push({ label: 'Post', icon: <EventKindIcon kind="post" />, disabled: over, onChoose: () => setCreating({ day, hour }) });
+    }
+    if (writesCampaigns) {
+      choices.push({
+        label: 'Email Campaign',
+        icon: <EventKindIcon kind="campaign" />,
+        disabled: over || !createCampaign,
+        onChoose: () => createCampaign?.(day, hour),
+      });
+    }
+    return (
+      <ContextMenu
+        label="Create Action"
+        heading={`Create on ${shortDayLabel(day)}`}
+        note={over ? 'This day is over.' : writesCampaigns && !createCampaign ? 'Email is not enabled for your organization.' : undefined}
+        choices={choices}
+        onClose={closeMenu}
+      />
+    );
+  }
+
+  /** What can be done with one entry: look at it, copy it, take it off the schedule or delete it, as this person may. */
+  function itemMenu(item: CalendarEntry) {
+    const allowed = actionsOf(item, abilities);
+    const idle = busyId === null;
+    const choices: MenuChoice[] = [
+      {
+        label: 'Details',
+        icon: <UiIcon name="eye" />,
+        onChoose: () => navigate(isCampaign(item) ? `/campaigns/${item.id}` : `/content-studio/${item.id}`),
+      },
+    ];
+    if (allowed.includes('duplicate')) {
+      choices.push({ label: 'Duplicate', icon: <UiIcon name="copy" />, disabled: !idle, onChoose: () => onAction('duplicate', item) });
+    }
+    if (allowed.includes('unschedule')) {
+      choices.push({
+        label: cancelLabel(item, 'Cancel schedule'),
+        icon: <UiIcon name="undo" />,
+        disabled: !idle,
+        onChoose: () => onAction('unschedule', item),
+      });
+    }
+    if (allowed.includes('delete')) {
+      choices.push({ label: 'Delete', icon: <UiIcon name="trash" />, danger: true, disabled: !idle, onChoose: () => onAction('delete', item) });
+    }
+    return <ContextMenu label={`Actions for ${itemTitle(item)}`} heading={itemTitle(item)} choices={choices} onClose={closeMenu} />;
+  }
+
   const viewProps: ViewProps = {
+    context,
     date,
     today,
     days,
@@ -239,13 +329,10 @@ export default function CalendarPage() {
   const workspaceName = (id: string) => (isCreator ? null : (workspaces.find((workspace) => workspace.id === id)?.name ?? null));
   const wordOne = words.one.charAt(0).toUpperCase() + words.one.slice(1);
 
-  /** The campaign editor, starting on a day (today when that day is over) at 09:00, or the next full hour. */
-  function newCampaign(day: string) {
-    const now = new Date();
+  /** The campaign editor, starting on a day (today when that day is over) at the hour asked for, otherwise 09:00 or the next one. */
+  function newCampaign(day: string, hour?: number) {
     const start = day < today ? today : day;
-    const hour = start === today && now.getHours() >= 9 ? Math.min(23, now.getHours() + 1) : 9;
-    const minute = start === today && now.getHours() >= 23 ? '59' : '00';
-    const search = new URLSearchParams({ date: start, time: `${String(hour).padStart(2, '0')}:${minute}` });
+    const search = new URLSearchParams({ date: start, time: startTime(start, new Date(), start === day ? hour : undefined) });
     if (filters.workspaceId) {
       search.set('workspace', filters.workspaceId);
     }
@@ -283,7 +370,7 @@ export default function CalendarPage() {
         </div>
         {canCreate || writesCampaigns ? (
           <CreateEventMenu
-            onCreatePost={canCreate ? () => setCreating(date) : undefined}
+            onCreatePost={canCreate ? () => setCreating({ day: date }) : undefined}
             onCreateCampaign={createCampaign ? () => createCampaign(date) : undefined}
           />
         ) : null}
@@ -345,7 +432,7 @@ export default function CalendarPage() {
               canAdd={canCreate && date >= today}
               onDate={(day) => change({ date: day })}
               onAction={onAction}
-              onAdd={() => setCreating(date)}
+              onAdd={() => setCreating({ day: date })}
             />
             <QuickStats date={date} items={items} rules={meta.status === 'ready' ? meta.rules : []} campaigns={seesCampaigns} />
           </div>
@@ -354,7 +441,8 @@ export default function CalendarPage() {
 
       {creating ? (
         <CreateEventDialog
-          day={creating}
+          day={creating.day}
+          hour={creating.hour}
           workspaces={workspaces}
           workspaceWord={wordOne}
           chooseWorkspace={!isCreator}
@@ -368,7 +456,7 @@ export default function CalendarPage() {
             reload();
           }}
           onOpenEditor={(id) => navigate(`/content-studio/${id}`)}
-          onCreateCampaign={createCampaign ? () => createCampaign(creating) : undefined}
+          onCreateCampaign={createCampaign ? () => createCampaign(creating.day, creating.hour) : undefined}
           onClose={(saved) => {
             setCreating(null);
             if (saved) {

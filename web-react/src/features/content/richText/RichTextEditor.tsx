@@ -1,9 +1,13 @@
 import Placeholder from '@tiptap/extension-placeholder';
-import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
+import { EditorContent, getMarkRange, useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { useEffect, useImperativeHandle, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
 import type { RichDoc } from '@/api/content';
-import { isSafeLink } from './doc';
+import { isSafeLink, linkFromInput } from './doc';
+import { messageForEmailImageError } from '@/lib/messages';
+import { EmailToolbar } from './EmailToolbar';
+import { EmailImageFiles, emailExtensionsFor } from './emailExtensions';
+import { countImages, imageProblem as imageProblemOf, insertEmailImage, type EmailImageSupport } from './emailImages';
 import { EMOJI } from './emoji';
 
 /** What a page can ask of the editor from outside. */
@@ -15,14 +19,34 @@ export interface RichTextEditorHandle {
   toggleEmoji: () => void;
 }
 
-/** An address a person typed into the link box, made into one that can be linked: a bare "example.com" becomes https://example.com. */
-export function linkFromInput(raw: string): string | null {
-  const text = raw.trim();
-  if (text.length === 0) {
-    return null;
+export { linkFromInput };
+
+/** The longest words of a link (the server limits a text of the document, not a link's words, so this is only for the form). */
+const MAX_LINK_TEXT = 200;
+
+type LinkTarget = { mode: 'insert' } | { mode: 'spans' } | { mode: 'range'; from: number; to: number; label: string };
+
+/** Control characters out, and the ends trimmed: a link's words are one plain line. */
+function cleanLinkLabel(text: string): string {
+  return text.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim();
+}
+
+/** What a link made now would be made of: the link the cursor is in, the words selected inside one block, or new text. */
+function linkTargetOf(editor: NonNullable<ReturnType<typeof useEditor>>): LinkTarget {
+  const { state } = editor;
+  const { from, to, empty } = state.selection;
+  const linkMark = state.schema.marks.link;
+  const inLink = linkMark ? getMarkRange(state.doc.resolve(from), linkMark) : undefined;
+  if (inLink && inLink.to >= to) {
+    return { mode: 'range', from: inLink.from, to: inLink.to, label: state.doc.textBetween(inLink.from, inLink.to, ' ') };
   }
-  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`;
-  return isSafeLink(withScheme) ? withScheme : null;
+  if (empty) {
+    return { mode: 'insert' };
+  }
+  if (!state.doc.resolve(from).sameParent(state.doc.resolve(to))) {
+    return { mode: 'spans' };
+  }
+  return { mode: 'range', from, to, label: state.doc.textBetween(from, to, ' ') };
 }
 
 /**
@@ -38,6 +62,8 @@ export function RichTextEditor({
   labelledBy,
   placeholder = 'Write your post…',
   handleRef,
+  variant = 'post',
+  images,
 }: {
   value: RichDoc;
   onChange: (doc: RichDoc) => void;
@@ -46,17 +72,31 @@ export function RichTextEditor({
   labelledBy: string;
   placeholder?: string;
   handleRef?: Ref<RichTextEditorHandle>;
+  /** `email` adds text colour and size, alignment and a button (what the server's email profile accepts). Fixed for the editor's life. */
+  variant?: 'post' | 'email';
+  /** For `email`: how a picture is stored. Without it the editor offers no pictures. */
+  images?: EmailImageSupport;
 }) {
   // The last document the editor itself produced, so a value that comes back from the page is not poured into the editor again.
   const emitted = useRef<string>(JSON.stringify(value));
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkText, setLinkText] = useState('');
+  const [linkLabel, setLinkLabel] = useState('');
+  // What the link will be made of: new text at the cursor, the text that was selected (or the link the cursor is in), or a
+  // selection across several blocks, whose words are left as they are.
+  const [linkTarget, setLinkTarget] = useState<LinkTarget>({ mode: 'insert' });
   const [linkProblem, setLinkProblem] = useState<string | null>(null);
+  const [imageBusy, setImageBusy] = useState(false);
+  const [imageProblem, setImageProblem] = useState<string | null>(null);
+  // What the editor's paste and drop handlers call: kept in a ref because the editor is made once.
+  const addImages = useRef<(files: File[]) => void>(() => undefined);
 
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
+        // The email's own document also holds a button between the blocks.
+        ...(variant === 'email' ? { document: false as const } : {}),
         heading: { levels: [1, 2, 3] },
         // Not offered, and not accepted by the server: no code, no strikethrough, no rules, no end-of-document filler.
         code: false,
@@ -67,6 +107,8 @@ export function RichTextEditor({
         link: { openOnClick: false, autolink: false, linkOnPaste: false, defaultProtocol: 'https', isAllowedUri: (url: string) => isSafeLink(url) },
       }),
       Placeholder.configure({ placeholder }),
+      ...(variant === 'email' ? emailExtensionsFor(images?.urlFor) : []),
+      ...(variant === 'email' ? [EmailImageFiles.configure({ onFiles: (files: File[]) => addImages.current(files) })] : []),
     ],
     content: value,
     editable: !disabled,
@@ -133,8 +175,41 @@ export function RichTextEditor({
 
   const keepSelection = (event: FormEvent) => event.preventDefault();
 
+  // Pictures go to the server one after another; each is checked first, and the first one that cannot be added stops the rest.
+  addImages.current = (files) => {
+    if (!editor || disabled || !images) {
+      return;
+    }
+    if (images.blockedReason) {
+      setImageProblem(images.blockedReason);
+      return;
+    }
+    void (async () => {
+      setImageBusy(true);
+      setImageProblem(null);
+      try {
+        for (const file of files) {
+          const problem = imageProblemOf(file, countImages(editor.getJSON() as RichDoc));
+          if (problem) {
+            setImageProblem(problem);
+            return;
+          }
+          const created = await images.upload(file);
+          insertEmailImage(editor, created.id);
+        }
+      } catch (error) {
+        setImageProblem(messageForEmailImageError(error));
+      } finally {
+        setImageBusy(false);
+      }
+    })();
+  };
+
   function openLink() {
     setLinkText((editor?.getAttributes('link').href as string | undefined) ?? '');
+    const target = editor ? linkTargetOf(editor) : ({ mode: 'insert' } as LinkTarget);
+    setLinkTarget(target);
+    setLinkLabel(target.mode === 'range' ? target.label : '');
     setLinkProblem(null);
     setLinkOpen(true);
     setEmojiOpen(false);
@@ -155,10 +230,23 @@ export function RichTextEditor({
       setLinkProblem('Enter a web address (starting with http:// or https://) or an email address (mailto:).');
       return;
     }
-    if (editor.state.selection.empty && !editor.isActive('link')) {
-      editor.chain().focus().insertContent({ type: 'text', text: href, marks: [{ type: 'link', attrs: { href } }] }).run();
+    const label = cleanLinkLabel(linkLabel);
+    if (linkTarget.mode === 'insert') {
+      // New text at the cursor: what the person wrote, or the address when they wrote nothing.
+      editor.chain().focus().insertContent({ type: 'text', text: label || href, marks: [{ type: 'link', attrs: { href } }] }).run();
+    } else if (linkTarget.mode === 'range' && label !== '' && label !== linkTarget.label) {
+      // The words changed: they replace the old ones, keeping what was on them (bold, colour), now as a link.
+      const { from, to } = linkTarget;
+      const kept = (editor.state.doc.nodeAt(from)?.marks ?? []).filter((mark) => mark.type.name !== 'link').map((mark) => mark.toJSON());
+      editor
+        .chain()
+        .focus()
+        .insertContentAt({ from, to }, { type: 'text', text: label, marks: [...kept, { type: 'link', attrs: { href } }] })
+        .run();
+    } else if (linkTarget.mode === 'range') {
+      editor.chain().focus().setTextSelection({ from: linkTarget.from, to: linkTarget.to }).setLink({ href }).run();
     } else {
-      editor.chain().focus().extendMarkRange('link').setLink({ href }).run();
+      editor.chain().focus().setLink({ href }).run();
     }
     setLinkOpen(false);
   }
@@ -212,34 +300,64 @@ export function RichTextEditor({
         {tool('Redo', false, () => editor.chain().focus().redo().run(), '↷', active.canRedo ? '' : ' is-off')}
       </div>
 
+      {variant === 'email' ? (
+        <EmailToolbar
+          editor={editor}
+          disabled={disabled}
+          images={images}
+          imageBusy={imageBusy}
+          imageProblem={imageProblem}
+          onImageFiles={(files) => addImages.current(files)}
+        />
+      ) : null}
+
       {linkOpen ? (
         <form className="rich-popover" onSubmit={applyLink}>
-          <label htmlFor="link-address">Link address</label>
-          <div className="input-row">
-            <input
-              id="link-address"
-              type="text"
-              inputMode="url"
-              autoComplete="off"
-              placeholder="https://example.com"
-              value={linkText}
-              onChange={(event) => setLinkText(event.target.value)}
-              aria-describedby={linkProblem ? 'link-problem' : undefined}
-              autoFocus
-            />
-            <button className="button button-primary" type="submit">
-              Apply
-            </button>
-            <button className="button" type="button" onClick={() => setLinkOpen(false)}>
-              Cancel
-            </button>
-          </div>
-          {linkProblem ? (
-            <p className="form-error" id="link-problem" role="alert">
-              {linkProblem}
+          {linkTarget.mode === 'spans' ? null : (
+            <div className="field">
+              <label htmlFor="link-text">Link text</label>
+              <input
+                id="link-text"
+                type="text"
+                autoComplete="off"
+                maxLength={MAX_LINK_TEXT}
+                placeholder="What people click, like Visit our site"
+                value={linkLabel}
+                onChange={(event) => setLinkLabel(event.target.value)}
+                autoFocus
+              />
+            </div>
+          )}
+          <div className="field">
+            <label htmlFor="link-address">Link address</label>
+            <div className="input-row">
+              <input
+                id="link-address"
+                type="text"
+                inputMode="url"
+                autoComplete="off"
+                placeholder="https://example.com"
+                value={linkText}
+                onChange={(event) => setLinkText(event.target.value)}
+                aria-describedby={linkProblem ? 'link-problem' : undefined}
+                autoFocus={linkTarget.mode === 'spans'}
+              />
+              <button className="button button-primary" type="submit">
+                Apply
+              </button>
+              <button className="button" type="button" onClick={() => setLinkOpen(false)}>
+                Cancel
+              </button>
+            </div>
+            {linkProblem ? (
+              <p className="form-error" id="link-problem" role="alert">
+                {linkProblem}
+              </p>
+            ) : null}
+            <p className="hint">
+              {linkTarget.mode === 'insert' ? 'Left without link text, the address is shown. ' : ''}Leave the address empty and press Apply to remove the link.
             </p>
-          ) : null}
-          <p className="hint">Leave it empty and press Apply to remove the link.</p>
+          </div>
         </form>
       ) : null}
 

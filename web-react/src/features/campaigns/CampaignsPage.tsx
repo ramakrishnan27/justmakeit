@@ -17,7 +17,9 @@ import {
   campaignStatusLabel,
   campaignStatusTone,
   channelLabel,
+  isEditableStatus,
   sendCounts,
+  engagementText,
   sendProblemText,
 } from '@/lib/campaigns';
 import { DATE_RANGES, rangeStart } from '@/lib/content';
@@ -26,7 +28,7 @@ import { messageForCampaignError, messageForCampaignLoadError } from '@/lib/mess
 import { workspaceWords } from '@/lib/roles';
 import { useDebounced, useDismiss } from '@/lib/uiHooks';
 import { useMember } from '@/session/SessionContext';
-import { CampaignHeader, CampaignSections } from './CampaignHeader';
+import { CampaignHeader } from './CampaignHeader';
 import { useCampaignsApi } from './hooks';
 
 type State =
@@ -41,6 +43,21 @@ type RowAction = 'duplicate' | 'unschedule' | 'delete';
  * can be done to each. Every choice is in the address. Opened only with campaigns.view; the buttons that change things are drawn only
  * for those who may, and the server checks each request again.
  */
+/** The line of opens and clicks, broken only between its two halves, never inside one. The text is the same as the helper's. */
+function EngagementParts({ text }: { text: string }) {
+  const parts = text.split(' · ');
+  return (
+    <>
+      {parts.map((part, index) => (
+        <span key={part}>
+          {index > 0 ? ' · ' : null}
+          <span className="nowrap">{part}</span>
+        </span>
+      ))}
+    </>
+  );
+}
+
 export default function CampaignsPage() {
   const { organization } = useMember();
   const words = workspaceWords(organization.businessModel);
@@ -51,6 +68,7 @@ export default function CampaignsPage() {
   const workspaces = workspaceState.status === 'ready' ? workspaceState.workspaces : [];
   const canCreate = useCan({ permission: PERMISSIONS.campaignsCreate });
   const canSchedule = useCan({ permission: PERMISSIONS.campaignsSchedule });
+  const canSeeLog = useCan({ permission: PERMISSIONS.contactsView });
 
   const channel = CAMPAIGN_CHANNELS.some((entry) => entry.value === params.get('channel')) ? (params.get('channel') as string) : '';
   const status = CAMPAIGN_STATUS_FILTERS.some((entry) => entry.value === params.get('status')) ? (params.get('status') as string) : '';
@@ -179,7 +197,6 @@ export default function CampaignsPage() {
         intro="Create and schedule campaigns for your audience."
         action={canCreate ? <CreateCampaignMenu workspaceId={workspaceId} /> : undefined}
       />
-      <CampaignSections current="campaigns" />
 
       <div aria-live="polite">
         {notice ? (
@@ -357,6 +374,17 @@ export default function CampaignsPage() {
                         <span className="status-detail">{formatDate(campaign.scheduledAt, { withTime: true })}</span>
                       ) : null}
                       {campaign.send && sendCounts(campaign.send) ? <span className="status-detail">{sendCounts(campaign.send)}</span> : null}
+                      {campaign.send && engagementText(campaign.send) ? (
+                        <span className="status-detail" data-testid="engagement">
+                          {canSeeLog ? (
+                            <Link className="engagement-link" to={`/campaigns/${campaign.id}/log`}>
+                              <EngagementParts text={engagementText(campaign.send) ?? ''} />
+                            </Link>
+                          ) : (
+                            <EngagementParts text={engagementText(campaign.send) ?? ''} />
+                          )}
+                        </span>
+                      ) : null}
                       {campaign.send?.problem ? <span className="status-detail">{sendProblemText(campaign.send.problem)}</span> : null}
                     </td>
                     <td className="cell-platforms" data-label="Type">
@@ -373,6 +401,7 @@ export default function CampaignsPage() {
                         campaign={campaign}
                         canCreate={canCreate}
                         canSchedule={canSchedule}
+                        canSeeLog={canSeeLog}
                         emailEnabled={page.emailEnabled}
                         busy={busyId === campaign.id}
                         onAction={(action) => {
@@ -467,6 +496,7 @@ function CampaignActions({
   campaign,
   canCreate,
   canSchedule,
+  canSeeLog,
   emailEnabled,
   busy,
   onAction,
@@ -474,6 +504,8 @@ function CampaignActions({
   campaign: CampaignListItem;
   canCreate: boolean;
   canSchedule: boolean;
+  /** The log names the recipients, so it needs contacts.view. */
+  canSeeLog: boolean;
   emailEnabled: boolean;
   busy: boolean;
   onAction: (action: RowAction) => void;
@@ -511,9 +543,16 @@ function CampaignActions({
         <ul className="menu-popover menu-popover-end" role="menu" aria-label={`Actions for ${campaign.name}`}>
           <li role="none">
             <Link role="menuitem" className="menu-item" to={`/campaigns/${campaign.id}`} onClick={close}>
-              {canCreate && draft && emailEnabled ? 'Edit' : 'Open'}
+              {canCreate && isEditableStatus(campaign.status) && emailEnabled ? 'Edit' : 'Open'}
             </Link>
           </li>
+          {canSeeLog && campaign.send ? (
+            <li role="none">
+              <Link role="menuitem" className="menu-item" to={`/campaigns/${campaign.id}/log`} onClick={close}>
+                Log
+              </Link>
+            </li>
+          ) : null}
           {actions.map((action) => (
             <li key={action.value} role="none">
               <button

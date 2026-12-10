@@ -17,9 +17,9 @@ public sealed partial class MenuIconsTests
     }
 
     [Fact]
-    public void ThereAreFourteenIcons_AndTheCircleIsAmongThem_BecauseItIsWhatAnUnknownNameFallsBackTo()
+    public void ThereAreFifteenIcons_AndTheCircleIsAmongThem_BecauseItIsWhatAnUnknownNameFallsBackTo()
     {
-        Assert.Equal(14, MenuIcons.All.Count);
+        Assert.Equal(15, MenuIcons.All.Count);
         Assert.Contains("circle", MenuIcons.All);
     }
 
@@ -28,6 +28,7 @@ public sealed partial class MenuIconsTests
     [InlineData("image")]
     [InlineData("sparkles")]
     [InlineData("calendar")]
+    [InlineData("contact")]
     public void TheIconsOfTheStudioPages_AreKnown(string icon) => Assert.True(MenuIcons.IsKnown(icon));
 
     [Theory]

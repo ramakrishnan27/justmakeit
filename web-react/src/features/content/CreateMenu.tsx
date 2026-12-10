@@ -61,7 +61,7 @@ export function CreateMenu({ workspaceId }: { workspaceId?: string }) {
           {canContent && canEmail ? <li className="menu-separator" role="separator" /> : null}
           {canEmail ? (
             <li role="none">
-              <Link role="menuitem" className="menu-item" to={`/content-studio/email/new${workspaceId ? `?workspace=${workspaceId}` : ''}`} onClick={close}>
+              <Link role="menuitem" className="menu-item" to={`/content-studio/email/start${workspaceId ? `?workspace=${workspaceId}` : ''}`} onClick={close}>
                 <Icon name="mail" />
                 Email Template
               </Link>

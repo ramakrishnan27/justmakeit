@@ -58,6 +58,14 @@ export const pages: readonly PageDefinition[] = [
     permission: PERMISSIONS.campaignsView,
     Component: lazy(() => import('@/features/campaigns/CampaignsPage')),
   },
+  // The customers of each product or client, which campaigns are sent to (022_contacts.sql).
+  {
+    key: 'contacts',
+    path: '/contacts',
+    title: 'Contacts',
+    permission: PERMISSIONS.contactsView,
+    Component: lazy(() => import('@/features/contacts/ContactsPage')),
+  },
   {
     key: 'calendar',
     path: '/calendar',
@@ -120,6 +128,14 @@ export const subPages: readonly PageDefinition[] = [
     permission: PERMISSIONS.emailTemplatesView,
     Component: lazy(() => import('@/features/emailTemplates/EmailTemplatesRedirect')),
   },
+  // Choosing where a new email template starts: a ready-made design, one of the organization's own templates, or blank.
+  {
+    key: 'email-template-start',
+    path: '/content-studio/email/start',
+    title: 'Choose a template',
+    permission: PERMISSIONS.emailTemplatesManage,
+    Component: lazy(() => import('@/features/emailTemplates/TemplateGalleryPage')),
+  },
   {
     key: 'email-template-new',
     path: '/content-studio/email/new',
@@ -134,13 +150,14 @@ export const subPages: readonly PageDefinition[] = [
     permission: PERMISSIONS.emailTemplatesView,
     Component: lazy(() => import('@/features/emailTemplates/EditEmailTemplatePage')),
   },
-  // The campaign editor and the uploaded customers live under the Campaign menu item. The static addresses win over /campaigns/:id.
+  // The campaign editor lives under the Campaign menu item. The static addresses win over /campaigns/:id: one of them is where the
+  // contacts used to be, which now leads to their own page.
   {
     key: 'campaign-contacts',
     path: '/campaigns/contacts',
     title: 'Contacts',
     permission: PERMISSIONS.contactsView,
-    Component: lazy(() => import('@/features/campaigns/ContactsPage')),
+    Component: lazy(() => import('@/features/contacts/ContactsRedirect')),
   },
   {
     key: 'campaign-new',
@@ -148,6 +165,13 @@ export const subPages: readonly PageDefinition[] = [
     title: 'New email campaign',
     permission: PERMISSIONS.campaignsCreate,
     Component: lazy(() => import('@/features/campaigns/NewCampaignPage')),
+  },
+  {
+    key: 'campaign-log',
+    path: '/campaigns/:id/log',
+    title: 'Campaign log',
+    permission: PERMISSIONS.campaignsView,
+    Component: lazy(() => import('@/features/campaigns/CampaignLogPage')),
   },
   {
     key: 'campaign',
@@ -160,7 +184,7 @@ export const subPages: readonly PageDefinition[] = [
   {
     key: 'platform-email',
     path: '/platforms/email/:workspaceId',
-    title: 'Email hosting',
+    title: 'Email delivery settings',
     permission: PERMISSIONS.emailHostingManage,
     Component: lazy(() => import('@/features/emailHosting/EmailHostingPage')),
   },

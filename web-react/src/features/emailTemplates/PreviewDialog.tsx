@@ -9,7 +9,19 @@ type Width = 'desktop' | 'phone';
  * permissions at all, so it can run no script, follow no link and reach nothing; its own policy says the same. The width switch only
  * makes the frame as narrow as a phone.
  */
-export function PreviewDialog({ templateId, subject, onClose }: { templateId: string; subject: string; onClose: () => void }) {
+export function PreviewDialog({
+  templateId,
+  src,
+  subject,
+  onClose,
+}: {
+  /** A saved template of the organization, or ... */
+  templateId?: string;
+  /** ... the address of any other preview page (a design of the library). */
+  src?: string;
+  subject: string;
+  onClose: () => void;
+}) {
   const titleId = useId();
   const [width, setWidth] = useState<Width>('desktop');
 
@@ -25,7 +37,7 @@ export function PreviewDialog({ templateId, subject, onClose }: { templateId: st
           Phone
         </button>
       </div>
-      <iframe className={`email-frame email-frame-${width}`} title="Email preview" sandbox="" src={emailTemplatePreviewUrl(templateId)} />
+      <iframe className={`email-frame email-frame-${width}`} title="Email preview" sandbox="" src={src ?? emailTemplatePreviewUrl(templateId ?? '')} />
     </Modal>
   );
 }

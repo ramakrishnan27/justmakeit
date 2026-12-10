@@ -219,6 +219,32 @@ export function messageForEmailHostingError(error: unknown, action: 'save' | 'de
     : 'The configuration could not be saved. Try again in a moment.';
 }
 
+/** What to tell the person when a picture could not be added to an email. */
+export function messageForEmailImageError(error: unknown): string {
+  if (error instanceof ApiError) {
+    const field = firstFieldError(error);
+    if (field) {
+      return field;
+    }
+    if (error.status === 403) {
+      return 'Your role cannot add pictures to emails.';
+    }
+    if (error.code === 'platform_not_enabled') {
+      return 'Email is not enabled for your organization. Ask the platform administrator.';
+    }
+    if (error.code === 'workspace_not_found') {
+      return 'That product or client no longer exists. Reload the page.';
+    }
+    if (error.status === 413) {
+      return 'A picture can be at most 1 MB. Make it smaller and try again.';
+    }
+    if (error.status === 429) {
+      return tooMany;
+    }
+  }
+  return 'The picture could not be added. Check your connection and try again.';
+}
+
 const testFailures: Record<string, string> = {
   host_not_found: 'The server name could not be found. Check the SMTP server.',
   host_not_allowed: 'That server is on this machine or a private network, so it cannot be used.',
@@ -631,6 +657,50 @@ export function messageForEmailTemplateLoadError(error: unknown, subject = 'The 
   return offline;
 }
 
+const emailLibraryCodes: Record<string, string> = {
+  library_template_not_found: 'That design is no longer available. Reload the list.',
+  library_template_exists: 'There is already a design with that name.',
+  library_template_changed: 'This design was changed after you opened it. Reload it to see the latest version.',
+  library_picture_missing: 'This design needs a picture that is not available. Ask the platform administrator.',
+  platform_not_enabled: 'Email is not enabled for your organization. Ask the platform administrator.',
+  workspace_not_found: 'That product or client was not found.',
+  not_site_admin: 'Only the platform administrator can change the designs.',
+};
+
+/** What to tell a person when using, saving, publishing or deleting a library design failed. */
+export function messageForEmailLibraryError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code !== null && Object.hasOwn(emailLibraryCodes, error.code)) {
+      return emailLibraryCodes[error.code] ?? 'The request failed.';
+    }
+    if (error.status === 429) {
+      return tooMany;
+    }
+    if (error.status === 403) {
+      return 'Your role is not allowed to do that.';
+    }
+    return firstFieldError(error) ?? 'That did not work. Try again in a moment.';
+  }
+  return offline;
+}
+
+/** What to show when the library of designs, or one design, could not be loaded. */
+export function messageForEmailLibraryLoadError(error: unknown, subject = 'The designs'): string {
+  if (error instanceof ApiError) {
+    if (error.status === 429) {
+      return tooMany;
+    }
+    if (error.status === 403) {
+      return 'Your role cannot use the email designs.';
+    }
+    if (error.status === 404) {
+      return 'That design was not found. It may have been deleted.';
+    }
+    return `${subject} could not be loaded.`;
+  }
+  return offline;
+}
+
 /** What to show when the Media Library, or a part of it (the folders, the settings), could not be loaded. */
 export function messageForMediaLoadError(error: unknown, subject = 'The media'): string {
   if (error instanceof ApiError) {
@@ -683,7 +753,8 @@ export function mediaFieldProblems(error: unknown): Record<string, string[]> {
 const campaignCodes: Record<string, string> = {
   campaign_not_found: 'That campaign was not found. It may have been deleted.',
   campaign_changed: 'This campaign was changed after you opened it. Reload it to see the latest version.',
-  campaign_not_editable: 'Only a draft can be changed. Take the campaign back to draft first.',
+  campaign_not_editable: 'A campaign that is being sent or was sent cannot be changed. Duplicate it to send another.',
+  campaign_workspace_locked: 'Take the campaign back to draft to move it to another product or client.',
   campaign_not_deletable: 'Only a draft can be deleted. Take the campaign back to draft first.',
   campaign_not_scheduled: 'This campaign is not scheduled any more.',
   sending_not_configured: 'The server is not set up to send campaigns yet. Ask the platform administrator.',
@@ -694,7 +765,7 @@ const campaignCodes: Record<string, string> = {
   platform_not_enabled: 'Email is not enabled for your organization. Ask the platform administrator.',
   workspace_not_found: 'That product or client was not found.',
   contact_not_found: 'That contact was not found. It may have been deleted.',
-  contact_exists: 'There is already a contact with that UID here.',
+  contact_exists: 'There is already a contact with that email address here.',
   contact_changed: 'This contact was changed after you opened it. Close this and open it again to see the latest version.',
   csv_empty: 'The file has no customers. It needs a heading row and at least one row below it.',
   csv_malformed: 'The file could not be read as CSV. In Excel, use Save As and pick “CSV UTF-8”.',

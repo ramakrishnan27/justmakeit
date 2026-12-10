@@ -169,13 +169,23 @@ export function actionsOf(item: Pick<CalendarEntry, 'contentType' | 'status'>, a
   }
   const { canCreate, canSchedule, emailEnabled } = abilities.campaigns;
   const draft = item.status === 'draft';
+  // Back to draft also stops a campaign that is being sent, and resets one that failed.
+  const waiting = item.status === 'scheduled' || item.status === 'publishing' || item.status === 'failed';
   const actions: Array<EntryAction | null> = [
     canCreate && draft && emailEnabled ? 'edit' : null,
     canCreate && emailEnabled ? 'duplicate' : null,
-    canSchedule && item.status === 'scheduled' ? 'unschedule' : null,
+    canSchedule && waiting ? 'unschedule' : null,
     canCreate && draft ? 'delete' : null,
   ];
   return actions.filter((action): action is EntryAction => action !== null);
+}
+
+/** What taking an entry off the schedule is called; `plain` is the word for one that is only waiting. */
+export function cancelLabel(item: Pick<CalendarEntry, 'contentType' | 'status'>, plain = 'Unschedule'): string {
+  if (isCampaign(item) && item.status === 'publishing') {
+    return 'Stop sending';
+  }
+  return isCampaign(item) && item.status === 'failed' ? 'Back to draft' : plain;
 }
 
 /** The instant an entry lands on when it is dropped on a day (it keeps its time) or on an hour of a day (it keeps its minutes). */

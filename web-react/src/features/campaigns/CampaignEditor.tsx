@@ -7,8 +7,13 @@ import type { Workspace } from '@/api/types';
 import { useCan } from '@/access/hooks';
 import { PERMISSIONS } from '@/access/permissions';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import type { Layout } from '@/features/admin/designStudio/sdk';
+import { CanvasEmailPanel } from '@/features/emailDesign/CanvasEmailPanel';
+import { EmailModeSwitch } from '@/features/emailDesign/EmailModeSwitch';
+import { useCanvasEmail } from '@/features/emailDesign/useCanvasEmail';
 import { earliestLocalInput } from '@/features/content/localTime';
 import { RichTextEditor } from '@/features/content/richText/RichTextEditor';
+import { useEmailImageSupport } from '@/features/content/richText/useEmailImageSupport';
 import { isDocEmpty } from '@/features/content/richText/doc';
 import { useLeaveGuard } from '@/features/content/useLeaveGuard';
 import { useEmailTemplatesApi } from '@/features/emailTemplates/hooks';
@@ -20,11 +25,13 @@ import {
   describeAudience,
   draftFromCampaign,
   everyone,
+  isEditableStatus,
   scheduledInstant,
   toCampaignSaveBody,
   type CampaignDraft,
   backToDraftLabel,
   sendCounts,
+  engagementText,
   sendProblemText,
 } from '@/lib/campaigns';
 import { countLabel, formatDate } from '@/lib/format';
@@ -45,6 +52,7 @@ const sections = ['campaign-details', 'campaign-audience', 'campaign-schedule'] 
  */
 export function CampaignEditor({
   campaign: initialCampaign,
+  layout,
   initialDraft,
   emailEnabled,
   workspaces,
@@ -54,6 +62,8 @@ export function CampaignEditor({
   onReload,
 }: {
   campaign: Campaign | null;
+  /** The canvas the campaign was drawn on, or null for one written as text (or a new one). */
+  layout: Layout | null;
   initialDraft: CampaignDraft;
   emailEnabled: boolean;
   workspaces: readonly Pick<Workspace, 'id' | 'name'>[];
@@ -68,9 +78,13 @@ export function CampaignEditor({
   const canCreate = useCan({ permission: PERMISSIONS.campaignsCreate });
   const canSchedule = useCan({ permission: PERMISSIONS.campaignsSchedule });
   const canSeeTemplates = useCan({ permission: PERMISSIONS.emailTemplatesView });
+  const canSeeLog = useCan({ permission: PERMISSIONS.contactsView });
 
   const [campaign, setCampaign] = useState(initialCampaign);
   const [draft, setDraft] = useState(initialDraft);
+  const images = useEmailImageSupport(draft.workspaceId, workspaceWord.toLowerCase());
+  const design = useCanvasEmail({ layout, upload: images.upload });
+  const canvas = design.mode === 'canvas';
   const [saved, setSaved] = useState(initialDraft);
   const [view, setView] = useState<'compose' | 'review'>(initialReview && initialCampaign ? 'review' : 'compose');
   const [step, setStep] = useState(0);
@@ -85,8 +99,10 @@ export function CampaignEditor({
   const jumpTo = useRef<string | null>(null);
 
   const isDraft = campaign === null || campaign.status === 'draft';
-  const readOnly = !canCreate || !emailEnabled || !isDraft;
-  const dirty = !campaignDraftsEqual(draft, saved);
+  // A scheduled or failed campaign can still be edited (its time and its product or client stay); a sending or sent one cannot.
+  const editable = campaign === null || isEditableStatus(campaign.status);
+  const readOnly = !canCreate || !emailEnabled || !editable;
+  const dirty = (canvas && design.changed) || !campaignDraftsEqual(draft, saved);
   const guard = useLeaveGuard(dirty && !readOnly);
   const update = useCallback((change: Partial<CampaignDraft>) => setDraft((current) => ({ ...current, ...change })), []);
 
@@ -135,14 +151,39 @@ export function CampaignEditor({
       return null;
     }
     setBusy(true);
+    let result: Campaign | null = null;
     try {
-      const result = campaign
-        ? await api.update(campaign.id, toCampaignSaveBody(draft, campaign.updatedAt))
-        : await api.create(toCampaignSaveBody(draft));
+      // A drawn campaign is saved as the picture of its canvas (one picture, uploaded for this product or client).
+      let toSave = draft;
+      let kept: Layout | null = null;
+      if (canvas) {
+        const drawing = await design.draw(draft.name);
+        if (drawing.status === 'problem') {
+          setProblem(drawing.message);
+          return null;
+        }
+        if (drawing.status === 'drawn') {
+          toSave = { ...draft, bodyDoc: drawing.bodyDoc };
+          kept = drawing.layout;
+        }
+      }
+
+      result = campaign
+        ? await api.update(campaign.id, toCampaignSaveBody(toSave, campaign.updatedAt))
+        : await api.create(toCampaignSaveBody(toSave));
       adopt(result);
+
+      if (kept) {
+        await api.saveLayout(result.id, kept);
+        design.saved(kept);
+      }
       return result;
     } catch (error) {
-      fail(error);
+      if (result) {
+        setProblem('The design was saved, but its canvas could not be kept for editing. Press Save again.');
+      } else {
+        fail(error);
+      }
       return null;
     } finally {
       setBusy(false);
@@ -322,18 +363,24 @@ export function CampaignEditor({
           <div className="send-summary">
             <p>
               {campaign?.status === 'scheduled' && campaign.scheduledAt
-                ? `Scheduled for ${formatDate(campaign.scheduledAt, { withTime: true })}. Take it back to draft to change it.`
+                ? `Scheduled for ${formatDate(campaign.scheduledAt, { withTime: true })}. You can still edit the message and the audience; the time stays. Take it back to draft to change the time.`
                 : campaign?.status === 'sending'
                   ? 'This campaign is being sent. Reload the page to see how far it is.'
                   : campaign?.status === 'sent'
                     ? 'This campaign was sent. Duplicate it from the list to send another.'
                     : campaign?.status === 'failed'
-                      ? 'This campaign was not sent to everybody. Take it back to draft to schedule it again: whoever received it is not sent it twice.'
+                      ? 'This campaign was not sent to everybody. You can edit it. Take it back to draft to schedule it again: whoever received it is not sent it twice.'
                       : 'This campaign cannot be changed.'}
             </p>
             {campaign?.send && sendCounts(campaign.send) ? <p>{sendCounts(campaign.send)}</p> : null}
+            {campaign?.send && engagementText(campaign.send) ? <p>{engagementText(campaign.send)}</p> : null}
             {campaign?.send?.problem ? <p>{sendProblemText(campaign.send.problem)}</p> : null}
             {campaign?.send?.detail ? <p className="muted small">The mail server said: {campaign.send.detail}</p> : null}
+            {campaign?.send && canSeeLog ? (
+              <p>
+                <Link to={`/campaigns/${campaign.id}/log`}>View log</Link>
+              </p>
+            ) : null}
           </div>
           {campaign && backToDraftLabel(campaign.status) && canSchedule ? (
             <button className="button" type="button" disabled={busy} onClick={() => void unschedule()}>
@@ -352,7 +399,7 @@ export function CampaignEditor({
       ) : null}
 
       {view === 'compose' ? (
-        <div className="campaign-grid">
+        <div className={canvas ? 'campaign-grid campaign-grid-wide' : 'campaign-grid'}>
           <fieldset className="editor-fields" disabled={readOnly}>
             <legend className="visually-hidden">Campaign details</legend>
             <section className="panel" id="campaign-details" aria-labelledby="campaign-details-title">
@@ -373,11 +420,13 @@ export function CampaignEditor({
               </div>
 
               <div className="field">
-                <label htmlFor="campaign-subject">Subject Line *</label>
+                <label htmlFor="campaign-subject">
+                  Subject Line <span className="muted">(Optional)</span>
+                </label>
                 <input
                   id="campaign-subject"
                   type="text"
-                  required
+                  placeholder="Left empty, the campaign name is used"
                   maxLength={campaignLimits.subject}
                   value={draft.subject}
                   aria-describedby={described('subject')}
@@ -389,22 +438,7 @@ export function CampaignEditor({
                 {fieldError('subject')}
               </div>
 
-              <div className="field">
-                <label htmlFor="campaign-preview-text">
-                  Preview text <span className="muted">(Optional)</span>
-                </label>
-                <input
-                  id="campaign-preview-text"
-                  type="text"
-                  maxLength={campaignLimits.previewText}
-                  value={draft.previewText}
-                  aria-describedby={described('previewText')}
-                  onChange={(event) => update({ previewText: event.target.value })}
-                />
-                {fieldError('previewText')}
-              </div>
-
-              {canSeeTemplates ? (
+              {canSeeTemplates && !canvas ? (
                 <>
                   <h3 className="email-body-label">Email Template</h3>
                   <TemplatePicker workspaceId={draft.workspaceId} chosenId={templateId} disabled={readOnly} onPick={(id) => void pickTemplate(id)} />
@@ -414,13 +448,20 @@ export function CampaignEditor({
               <h3 id="campaign-body-label" className="email-body-label">
                 Email Content
               </h3>
-              <RichTextEditor
-                value={draft.bodyDoc}
-                onChange={(bodyDoc) => update({ bodyDoc })}
-                disabled={readOnly}
-                labelledBy="campaign-body-label"
-                placeholder="Write your email…"
-              />
+              <EmailModeSwitch design={design} disabled={readOnly} />
+              {canvas ? (
+                <CanvasEmailPanel design={design} images={images} />
+              ) : (
+                <RichTextEditor
+                  value={draft.bodyDoc}
+                  onChange={(bodyDoc) => update({ bodyDoc })}
+                  disabled={readOnly}
+                  labelledBy="campaign-body-label"
+                  variant="email"
+                  images={images}
+                  placeholder="Write your email…"
+                />
+              )}
               {fieldError('bodyDoc')}
             </section>
           </fieldset>
@@ -433,7 +474,7 @@ export function CampaignEditor({
                 <select
                   id="campaign-workspace-choice"
                   value={draft.workspaceId}
-                  disabled={readOnly}
+                  disabled={readOnly || !isDraft}
                   // Another product or client has other contacts, so what was ticked is cleared.
                   onChange={(event) => {
                     setTemplateId(null);
@@ -458,7 +499,7 @@ export function CampaignEditor({
               {fieldError('audience')}
             </section>
 
-            <fieldset className="editor-fields" disabled={readOnly}>
+            <fieldset className="editor-fields" disabled={readOnly || !isDraft}>
               <legend className="visually-hidden">Schedule</legend>
               <section className="panel" id="campaign-schedule" aria-labelledby="campaign-schedule-title">
                 <h2 id="campaign-schedule-title">Schedule Campaign</h2>

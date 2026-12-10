@@ -1,34 +1,34 @@
 import { useId, useState } from 'react';
-import type { Contact, SaveContactBody } from '@/api/campaigns';
 import { ApiError } from '@/api/client';
+import type { Contact, SaveContactBody } from '@/api/contacts';
 import type { BusinessModel } from '@/api/types';
 import { Modal } from '@/components/ui/Modal';
-import { CONTACT_STATUSES } from '@/lib/campaigns';
+import { CONTACT_STATUSES } from '@/lib/contacts';
 import { contentFieldProblems, messageForCampaignError } from '@/lib/messages';
-import { useCampaignsApi } from './hooks';
+import { workspaceWords } from '@/lib/roles';
+import { useContactsApi } from './hooks';
 
-type Field = 'uid' | 'name' | 'email' | 'mobile' | 'location' | 'productName' | 'clientName';
-type Values = Record<Field | 'status', string>;
+type Field = 'name' | 'email' | 'mobile' | 'location' | 'productName' | 'clientName';
+type Values = Record<Field | 'status' | 'workspaceId', string>;
 
-const inputs: ReadonlyArray<{ name: Field; label: string; type?: string; max: number }> = [
-  { name: 'uid', label: 'UID', max: 100 },
-  { name: 'name', label: 'Customer name', max: 200 },
-  { name: 'email', label: 'Customer email', type: 'email', max: 200 },
-  { name: 'mobile', label: 'Mobile number', type: 'tel', max: 200 },
-  { name: 'location', label: 'Location', max: 200 },
-  { name: 'productName', label: 'Product name', max: 200 },
-  { name: 'clientName', label: 'Client name', max: 200 },
+const inputs: ReadonlyArray<{ name: Field; label: string; type?: string }> = [
+  { name: 'name', label: 'Contact name' },
+  { name: 'email', label: 'Email', type: 'email' },
+  { name: 'mobile', label: 'Mobile number', type: 'tel' },
+  { name: 'location', label: 'Location' },
+  { name: 'productName', label: 'Product name' },
+  { name: 'clientName', label: 'Client name' },
 ];
 
 /**
- * Adds one contact to the chosen product or client, or changes one. Every field is required, as in an uploaded file, and the server
- * checks them the same way. A new contact of a company starts with the product's name as its product name, and one of an agency with
- * the client's name as its client name; either can be changed.
+ * Adds one contact, or changes one. Only the name is required. A new contact's product (company) or client (agency) is picked from a
+ * list, and its name is also stored as the contact's product or client name, so that a campaign can be narrowed by it; the other of
+ * the two is free text. An existing contact stays with its product or client, and every one of its values can be changed.
  */
 export function ContactDialog({
   contact,
+  workspaces,
   workspaceId,
-  workspaceName,
   businessModel,
   onSaved,
   onStale,
@@ -36,44 +36,38 @@ export function ContactDialog({
 }: {
   /** The contact being changed, or null to add one. */
   contact: Contact | null;
+  workspaces: ReadonlyArray<{ id: string; name: string }>;
+  /** The product or client whose list is open: chosen already when adding. */
   workspaceId: string;
-  workspaceName: string;
   businessModel: BusinessModel;
   onSaved: (contact: Contact) => void;
   /** Someone else changed or deleted it meanwhile: the list behind is out of date. */
   onStale: () => void;
   onClose: () => void;
 }) {
-  const api = useCampaignsApi();
+  const api = useContactsApi();
   const titleId = useId();
-  const [initial] = useState<Values>(() =>
-    contact
-      ? {
-          uid: contact.uid,
-          name: contact.name,
-          email: contact.email,
-          mobile: contact.mobile,
-          location: contact.location,
-          productName: contact.productName,
-          clientName: contact.clientName,
-          status: contact.status,
-        }
-      : {
-          uid: '',
-          name: '',
-          email: '',
-          mobile: '',
-          location: '',
-          productName: businessModel === 'company' ? workspaceName : '',
-          clientName: businessModel === 'agency' ? workspaceName : '',
-          status: 'active',
-        },
-  );
+  const word = workspaceWords(businessModel).one;
+  const listLabel = word.charAt(0).toUpperCase() + word.slice(1);
+  // The value of a contact that the list of products or clients gives, so it is not typed when adding.
+  const chosenFromList: Field = businessModel === 'agency' ? 'clientName' : 'productName';
+  const [initial] = useState<Values>(() => ({
+    workspaceId: contact?.workspaceId ?? workspaceId,
+    name: contact?.name ?? '',
+    email: contact?.email ?? '',
+    mobile: contact?.mobile ?? '',
+    location: contact?.location ?? '',
+    productName: contact?.productName ?? '',
+    clientName: contact?.clientName ?? '',
+    status: contact?.status ?? 'active',
+  }));
   const [values, setValues] = useState(initial);
   const [fields, setFields] = useState<Record<string, string[]>>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const dirty = JSON.stringify(values) !== JSON.stringify(initial);
+  const shown = contact ? inputs : inputs.filter((input) => input.name !== chosenFromList);
+  const workspaceName = workspaces.find((workspace) => workspace.id === values.workspaceId)?.name ?? '';
 
   // A message goes when its field is edited, and the line above the form goes with the last of them.
   function update(name: keyof Values, value: string) {
@@ -89,17 +83,19 @@ export function ContactDialog({
 
   async function save() {
     setProblem(null);
-    const missing = inputs.filter((input) => values[input.name].trim().length === 0);
-    if (missing.length > 0) {
-      setFields(Object.fromEntries(missing.map((input) => [input.name, [`${input.label} is required.`]])));
+    if (values.name.trim().length === 0) {
+      setFields({ name: ['Contact name is required.'] });
       setProblem('Fill in what is marked below.');
       return;
     }
     setFields({});
     setBusy(true);
-    const body: SaveContactBody = { ...values, ...(contact ? { expectedUpdatedAt: contact.updatedAt } : { workspaceId }) };
+    const { workspaceId: chosen, ...typed } = values;
+    const body: SaveContactBody = contact
+      ? { ...typed, expectedUpdatedAt: contact.updatedAt }
+      : { ...typed, workspaceId: chosen, [chosenFromList]: workspaceName };
     try {
-      onSaved(contact ? await api.updateContact(contact.id, body) : await api.addContact(body));
+      onSaved(contact ? await api.update(contact.id, body) : await api.add(body));
     } catch (error) {
       const wrong = contentFieldProblems(error);
       setFields(wrong);
@@ -111,13 +107,23 @@ export function ContactDialog({
     }
   }
 
+  const message = (name: string, id: string) =>
+    fields[name] ? (
+      <p className="form-error" id={`${id}-error`} role="alert">
+        {fields[name][0]}
+      </p>
+    ) : null;
+
   return (
     // What was typed is not lost to a stray tap or Escape: only a button closes it then.
     <Modal titleId={titleId} onClose={onClose} dismissible={!busy && !dirty} closeDisabled={busy} wide>
       <h2 id={titleId}>{contact ? 'Edit contact' : 'Add contact'}</h2>
-      <p className="muted">
-        In <strong>{workspaceName}</strong>
-      </p>
+      {contact ? (
+        <p className="muted">
+          In <strong>{workspaceName}</strong>
+        </p>
+      ) : null}
+      <p className="muted small">Only the contact name is required. A contact without an email address gets no email campaigns.</p>
       <form
         noValidate
         onSubmit={(event) => {
@@ -131,28 +137,36 @@ export function ContactDialog({
           </p>
         ) : null}
         <div className="contact-form">
-          {inputs.map((input) => {
+          {contact ? null : (
+            <div className="field">
+              <label htmlFor={`${titleId}-workspace`}>{listLabel}</label>
+              <select id={`${titleId}-workspace`} value={values.workspaceId} onChange={(event) => update('workspaceId', event.target.value)}>
+                {workspaces.map((workspace) => (
+                  <option key={workspace.id} value={workspace.id}>
+                    {workspace.name}
+                  </option>
+                ))}
+              </select>
+              {message('workspaceId', `${titleId}-workspace`)}
+            </div>
+          )}
+          {shown.map((input) => {
             const id = `${titleId}-${input.name}`;
-            const error = fields[input.name]?.[0];
             return (
               <div className="field" key={input.name}>
                 <label htmlFor={id}>{input.label}</label>
                 <input
                   id={id}
                   type={input.type ?? 'text'}
-                  required
+                  required={input.name === 'name'}
                   autoComplete="off"
-                  maxLength={input.max}
+                  maxLength={200}
                   value={values[input.name]}
-                  aria-invalid={error ? true : undefined}
-                  aria-describedby={error ? `${id}-error` : undefined}
+                  aria-invalid={fields[input.name] ? true : undefined}
+                  aria-describedby={fields[input.name] ? `${id}-error` : undefined}
                   onChange={(event) => update(input.name, event.target.value)}
                 />
-                {error ? (
-                  <p className="form-error" id={`${id}-error`} role="alert">
-                    {error}
-                  </p>
-                ) : null}
+                {message(input.name, id)}
               </div>
             );
           })}
@@ -165,11 +179,7 @@ export function ContactDialog({
                 </option>
               ))}
             </select>
-            {fields.status ? (
-              <p className="form-error" role="alert">
-                {fields.status[0]}
-              </p>
-            ) : null}
+            {message('status', `${titleId}-status`)}
           </div>
         </div>
         {contact?.status === 'unsubscribed' && values.status !== 'unsubscribed' ? (

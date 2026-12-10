@@ -12,7 +12,7 @@ public sealed class ArchitectureTests
 {
     // The feature and channel projects. A folder that is not on disk (a stub someone deleted) has nothing to violate.
     public static TheoryData<string> FeatureProjects() =>
-        new() { "Platform.Content", "Platform.Media", "Platform.Email", "Platform.Facebook", "Platform.Instagram", "Platform.YouTube", "Platform.Sms", "Platform.WhatsApp" };
+        new() { "Platform.Contact", "Platform.Content", "Platform.Media", "Platform.Email", "Platform.Facebook", "Platform.Instagram", "Platform.YouTube", "Platform.Sms", "Platform.WhatsApp" };
 
     private static readonly Regex AuthNamespace = new(@"\bPlatform\.Auth\b", RegexOptions.Compiled);
 

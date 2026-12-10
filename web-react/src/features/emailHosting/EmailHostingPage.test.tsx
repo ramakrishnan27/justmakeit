@@ -76,13 +76,18 @@ async function open(server: Server = { items: [] }, overrides: Record<string, Ha
 }
 
 const addButton = () => screen.findByRole('button', { name: 'Add configuration' });
+const provider = (name: string) => within(screen.getByRole('dialog')).getByRole('button', { name: new RegExp(`^${name}`) });
+async function startAdd(name = 'Custom SMTP') {
+  fireEvent.click(await addButton());
+  fireEvent.click(provider(name));
+}
 const field = (label: string | RegExp) => within(screen.getByRole('dialog')).getByLabelText(label) as HTMLInputElement;
 const type = (label: string | RegExp, value: string) => fireEvent.change(field(label), { target: { value } });
 const sentBodies = (calls: RecordedCall[], method: string) =>
   calls.filter((call) => call.init.method === method).map((call) => JSON.parse(String(call.init.body)) as Record<string, unknown>);
 
 async function fillNew() {
-  fireEvent.click(await addButton());
+  await startAdd();
   type('Configuration name', 'Main');
   type('SMTP server', 'smtp.example.com');
   type('User name', 'mailer@example.com');
@@ -97,7 +102,7 @@ describe('the email hosting page', () => {
   it('names the product, and says when there is nothing yet', async () => {
     await open();
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Email hosting' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Email delivery settings' })).toBeTruthy();
     expect(await screen.findByText('No email hosting yet for Alpha Soap. Add the SMTP details of your email provider.')).toBeTruthy();
     expect(screen.getByText('Alpha Soap').closest('p')?.textContent).toBe('Product: Alpha Soap');
   });
@@ -148,9 +153,100 @@ describe('the email hosting page', () => {
     ]);
   });
 
-  it('moves the port with the encryption, unless the port was typed', async () => {
+  it('offers the two ways to send, and only the customer’s own SMTP can be used', async () => {
+    await open();
+    await addButton();
+
+    const customer = screen.getByRole('region', { name: 'Customer SMTP' });
+    expect(within(customer).getByText('Available')).toBeTruthy();
+    expect(within(within(customer).getByRole('list', { name: 'Supported providers' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Hostinger',
+      'cPanel',
+      'Google Workspace',
+      'Microsoft 365',
+      'Custom SMTP',
+    ]);
+
+    const managed = screen.getByRole('region', { name: 'JustMakeIt SMTP' });
+    expect(within(managed).getByText('Coming soon')).toBeTruthy();
+    expect(within(managed).getByText('Managed sending infrastructure')).toBeTruthy();
+    expect(within(managed).getByRole('button', { name: 'Not available yet' }).hasAttribute('disabled')).toBe(true);
+  });
+
+  it('asks for the provider first, and fills in the usual settings of the one chosen', async () => {
     await open();
     fireEvent.click(await addButton());
+
+    expect(within(screen.getByRole('dialog')).getByRole('heading', { name: 'Choose your email provider' })).toBeTruthy();
+    expect(within(screen.getByRole('dialog')).queryByLabelText('SMTP server')).toBeNull();
+
+    fireEvent.click(provider('Hostinger'));
+    expect(within(screen.getByRole('dialog')).getByRole('heading', { name: 'Add email hosting' })).toBeTruthy();
+    expect(field('SMTP server').value).toBe('smtp.hostinger.com');
+    expect(field('Port').value).toBe('465');
+    expect((field('Encryption') as unknown as HTMLSelectElement).value).toBe('ssltls');
+    expect(within(screen.getByRole('dialog')).getByText('Hostinger')).toBeTruthy();
+
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Change provider' }));
+    fireEvent.click(provider('Google Workspace'));
+    expect(field('SMTP server').value).toBe('smtp.gmail.com');
+    expect(field('Port').value).toBe('587');
+    expect((field('Encryption') as unknown as HTMLSelectElement).value).toBe('starttls');
+  });
+
+  it('leaves the server empty for cPanel and custom, but keeps one the person typed', async () => {
+    await open();
+    await startAdd('cPanel');
+    expect(field('SMTP server').value).toBe('');
+    expect(field('SMTP server').placeholder).toBe('mail.yourdomain.com');
+    expect(field('Port').value).toBe('465');
+
+    type('SMTP server', 'mail.alpha.example');
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Change provider' }));
+    fireEvent.click(provider('Custom SMTP'));
+    expect(field('SMTP server').value).toBe('mail.alpha.example');
+
+    // Back from a provider with a usual server: that one is cleared, it was never the person's own.
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Change provider' }));
+    fireEvent.click(provider('Microsoft 365'));
+    expect(field('SMTP server').value).toBe('smtp.office365.com');
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Change provider' }));
+    fireEvent.click(provider('Custom SMTP'));
+    expect(field('SMTP server').value).toBe('');
+    expect(field('Port').value).toBe('587');
+  });
+
+  it('sends what was filled in for the provider, with no provider field, and shows the provider on the card', async () => {
+    const { fetchFn } = await open();
+    await startAdd('Hostinger');
+    type('Configuration name', 'Main');
+    type('User name', 'mailer@example.com');
+    type('Password', 'mail-secret');
+    type('Sender name', 'Alpha Soap');
+    type('Sender email', 'news@example.com');
+    submit();
+
+    expect(await screen.findByText('Added Main.')).toBeTruthy();
+    expect(sentBodies(fetchFn.calls, 'POST')[0]).toMatchObject({ host: 'smtp.hostinger.com', port: 465, security: 'ssltls' });
+    expect(Object.keys(sentBodies(fetchFn.calls, 'POST')[0]!)).not.toContain('provider');
+  });
+
+  it('opens a saved configuration on its form, with the provider its server belongs to', async () => {
+    await open({ items: [config('Main', { isDefault: true, host: 'smtp.gmail.com' }), config('Other', { host: 'mail.alpha.example' })] });
+    const list = await screen.findByRole('list', { name: 'Email hosting configurations' });
+    const [main, other] = within(list).getAllByRole('listitem');
+    expect(within(main!).getByText('Google Workspace')).toBeTruthy();
+    expect(within(other!).queryByText('Provider')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Main' }));
+    expect(within(screen.getByRole('dialog')).getByRole('heading', { name: 'Edit email hosting' })).toBeTruthy();
+    expect(within(screen.getByRole('dialog')).getByText('Google Workspace')).toBeTruthy();
+    expect(field('SMTP server').value).toBe('smtp.gmail.com');
+  });
+
+  it('moves the port with the encryption, unless the port was typed', async () => {
+    await open();
+    await startAdd();
 
     fireEvent.change(field('Encryption'), { target: { value: 'ssltls' } });
     expect(field('Port').value).toBe('465');
@@ -162,7 +258,7 @@ describe('the email hosting page', () => {
 
   it('says what is missing, and sends nothing', async () => {
     const { fetchFn } = await open();
-    fireEvent.click(await addButton());
+    await startAdd();
 
     submit();
     expect(screen.getByRole('alert').textContent).toBe('Give this configuration a name.');
@@ -217,7 +313,7 @@ describe('the email hosting page', () => {
 
   it('does not close on Escape once something was typed, so it is not lost', async () => {
     await open();
-    fireEvent.click(await addButton());
+    await startAdd();
     type('Configuration name', 'Main');
 
     fireEvent.keyDown(document, { key: 'Escape' });

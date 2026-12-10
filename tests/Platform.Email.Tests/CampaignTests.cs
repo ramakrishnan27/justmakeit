@@ -35,10 +35,10 @@ file static class Make
 
     public static SaveCampaignRequest Request(
         string? name = "News", string? subject = "Hello", string? channel = "email", CampaignAudienceRequest? audience = null,
-        DateTimeOffset? expectedUpdatedAt = null) =>
+        DateTimeOffset? expectedUpdatedAt = null, Guid? workspaceId = null) =>
         new()
         {
-            WorkspaceId = Workspace,
+            WorkspaceId = workspaceId ?? Workspace,
             Channel = channel,
             Name = name,
             Subject = subject,
@@ -145,11 +145,8 @@ public sealed class CampaignRulesTests
         Assert.Contains($"char_length(name) BETWEEN 1 AND {CampaignRules.MaxName}", script);
         Assert.Contains($"char_length(subject) <= {CampaignRules.MaxSubject}", script);
         Assert.Contains($"char_length(preview_text) <= {CampaignRules.MaxPreviewText}", script);
-        Assert.Contains($"char_length(uid) BETWEEN 1 AND {ContactRules.MaxUid}", script);
-        Assert.Contains($"char_length(full_name) BETWEEN 1 AND {ContactRules.MaxText}", script);
         Assert.Contains($"channel IN ({Quoted(CampaignValues.Channels)})", script);
         Assert.Contains($"status IN ({Quoted(CampaignValues.Statuses)})", script);
-        Assert.Contains($"status IN ({Quoted(CampaignValues.ContactStatuses)})", script);
     }
 
     private static string Quoted(IEnumerable<string> values) => string.Join(", ", values.Select(v => $"'{v}'"));
@@ -163,88 +160,11 @@ public sealed class CampaignRulesTests
     }
 }
 
-public sealed class ContactImportTests
-{
-    private const string Header = "UID,Customer Name,Customer Email,Mobile Number,Location,Product Name,Client Name,Status\n";
-
-    private static Task<ContactFile> ReadAsync(string csv) =>
-        ContactImport.ReadAsync(new MemoryStream(Encoding.UTF8.GetBytes(csv)), CancellationToken.None);
-
-    [Fact]
-    public async Task ARowIsCleanedUp()
-    {
-        var file = await ReadAsync(Header + " U1 , Asha ,ASHA@Example.com,+91 (98765) 43-210,Chennai,Pro,Acme,ACTIVE\n");
-
-        var row = Assert.Single(file.Rows);
-        Assert.Equal(
-            new ContactValues("U1", "Asha", "asha@example.com", "+919876543210", "Chennai", "Pro", "Acme", "active"), row);
-        Assert.Equal(0, file.Rejected);
-    }
-
-    [Fact]
-    public async Task TheSampleFileIsAccepted() => Assert.Single((await ReadAsync(ContactImport.SampleCsv)).Rows);
-
-    [Fact]
-    public async Task OtherSpellingsOfTheHeadings_AndAnyOrder_AreUnderstood()
-    {
-        var file = await ReadAsync(
-            "status;client_name;product;city;phone;email;name;customer_uid\nactive;Acme;Pro;Salem;9876543210;a@example.com;A;1\n");
-
-        Assert.Equal("1", Assert.Single(file.Rows).Uid);
-    }
-
-    [Theory]
-    [InlineData("U1,,a@example.com,9876543210,L,P,C,active", "Customer Name is empty.")]
-    [InlineData("U1,A,nope,9876543210,L,P,C,active", "Customer Email is not an email address.")]
-    [InlineData("U1,A,a@example.com,12345,L,P,C,active", "Mobile Number")]
-    [InlineData("U1,A,a@example.com,9.19877E+11,L,P,C,active", "Mobile Number")]
-    [InlineData("U1,A,a@example.com,9876543210,,P,C,active", "Location is empty.")]
-    [InlineData("U1,A,a@example.com,9876543210,L,P,C,gold", "Status must be")]
-    [InlineData("U1,\"A\nB\",a@example.com,9876543210,L,P,C,active", "must be on one line")]
-    public async Task ABadRowIsLeftOutAndSaysWhy(string line, string expected)
-    {
-        var file = await ReadAsync(Header + line + "\n");
-
-        Assert.Empty(file.Rows);
-        Assert.Contains(expected, Assert.Single(file.Problems).Message);
-    }
-
-    [Fact]
-    public async Task ARepeatedUidIsLeftOut_AndOnlyTheFirstHundredProblemsAreListed()
-    {
-        var csv = new StringBuilder(Header).Append("U1,A,a@example.com,9876543210,L,P,C,active\n");
-        for (var i = 0; i < 150; i++)
-        {
-            csv.Append("U1,A,a@example.com,9876543210,L,P,C,active\n");
-        }
-
-        var file = await ReadAsync(csv.ToString());
-
-        Assert.Single(file.Rows);
-        Assert.Equal(150, file.Rejected);
-        Assert.Equal(ContactImport.MaxProblemsReported, file.Problems.Count);
-        Assert.Equal(3, file.Problems[0].Row);
-    }
-
-    [Fact]
-    public async Task MissingColumnsAreNamed()
-    {
-        var error = await Assert.ThrowsAsync<BadRequestException>(() => ReadAsync("Name,Email\nA,a@example.com\n"));
-
-        Assert.Equal("csv_missing_columns", error.Code);
-        Assert.Contains("UID, Mobile Number, Location, Product Name, Client Name, Status", error.Message);
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData(Header)]
-    public async Task AFileWithNoRowsIsRefused(string csv) =>
-        Assert.Equal("csv_empty", (await Assert.ThrowsAsync<BadRequestException>(() => ReadAsync(csv))).Code);
-}
-
 public sealed class CampaignServiceTests
 {
     private readonly ICampaignRepository _repository = Substitute.For<ICampaignRepository>();
+    private readonly IEmailImageRepository _images = NoImages();
+
     private readonly ISmtpPasswordProtector _protector = Substitute.For<ISmtpPasswordProtector>();
     private readonly EmailOptions _options = new() { PublicBaseUrl = "https://mail.example.com" };
 
@@ -256,16 +176,25 @@ public sealed class CampaignServiceTests
         _repository.WorkspaceExistsAsync(default, default, default, default).ReturnsForAnyArgs(true);
         _repository.IsEmailEnabledAsync(default, default, default).ReturnsForAnyArgs(true);
         _repository.InsertAsync(default, default, default, default!, default).ReturnsForAnyArgs(CampaignWriteResult.Saved);
-        _repository.UpdateAsync(default, default, default, default!, default, default).ReturnsForAnyArgs(CampaignWriteResult.Saved);
+        _repository.UpdateAsync(default, default, default, default!, default!, default, default).ReturnsForAnyArgs(CampaignWriteResult.Saved);
         _repository.ScheduleAsync(default, default, default, default, default, default, default)
             .ReturnsForAnyArgs(CampaignWriteResult.Saved);
         Stored(Make.Row());
     }
 
+    private static IEmailImageRepository NoImages()
+    {
+        var images = Substitute.For<IEmailImageRepository>();
+        images.LoadAsync(default, default, default!, default).ReturnsForAnyArgs([]);
+        return images;
+    }
+
+    private readonly IEmailLayoutRepository _layouts = Substitute.For<IEmailLayoutRepository>();
+
     private void Stored(CampaignRow? row) => _repository.FindAsync(default, default, default, default).ReturnsForAnyArgs(row);
 
     private CampaignService Service(ITenantContext? tenant = null) =>
-        new(_repository, tenant ?? Make.Everything(), new FixedTime(), _protector, Options.Create(_options),
+        new(_repository, _images, _layouts, tenant ?? Make.Everything(), new FixedTime(), _protector, Options.Create(_options),
             NullLogger<CampaignService>.Instance);
 
     private static ScheduleCampaignRequest At(TimeSpan ahead) =>
@@ -332,14 +261,57 @@ public sealed class CampaignServiceTests
         Assert.Equal("workspace_not_found", await CodeAsync(() => Service().CreateAsync(Make.Request(), default)));
     }
 
-    [Fact]
-    public async Task OnlyADraftIsChangedOrDeleted()
+    [Theory]
+    [InlineData("sending")]
+    [InlineData("sent")]
+    public async Task ACampaignBeingSentOrSentIsNeverChanged(string status)
     {
-        Stored(Make.Row("scheduled"));
+        Stored(Make.Row(status));
 
         Assert.Equal(
             "campaign_not_editable",
             await CodeAsync(() => Service().UpdateAsync(Guid.NewGuid(), Make.Request(expectedUpdatedAt: Make.Now), default)));
+        await _repository.DidNotReceiveWithAnyArgs().UpdateAsync(default, default, default, default!, default!, default, default);
+    }
+
+    [Theory]
+    [InlineData("draft")]
+    [InlineData("scheduled")]
+    [InlineData("failed")]
+    public async Task ADraftAScheduledAndAFailedCampaignCanBeEdited_AndTheServerIsToldWhichOneItWas(string status)
+    {
+        Stored(Make.Row(status));
+        _repository.CountRecipientsAsync(default, default, default, default!, default).ReturnsForAnyArgs(2);
+
+        await Service().UpdateAsync(Guid.NewGuid(), Make.Request(expectedUpdatedAt: Make.Now), default);
+
+        await _repository.Received(1).UpdateAsync(
+            Make.Agency, Make.User, Arg.Any<Guid>(), status, Arg.Any<CampaignValuesToSave>(), Make.Now, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task AScheduledCampaignStillNeedsSomebodyToSendTo_AndKeepsItsProductOrClient()
+    {
+        Stored(Make.Row("scheduled"));
+        _repository.CountRecipientsAsync(default, default, default, default!, default).ReturnsForAnyArgs(0);
+
+        Assert.Equal(
+            "no_recipients",
+            await CodeAsync(() => Service().UpdateAsync(Guid.NewGuid(), Make.Request(expectedUpdatedAt: Make.Now), default)));
+
+        _repository.CountRecipientsAsync(default, default, default, default!, default).ReturnsForAnyArgs(2);
+        Assert.Equal(
+            "campaign_workspace_locked",
+            await CodeAsync(() => Service().UpdateAsync(
+                Guid.NewGuid(), Make.Request(workspaceId: Guid.NewGuid(), expectedUpdatedAt: Make.Now), default)));
+        await _repository.DidNotReceiveWithAnyArgs().UpdateAsync(default, default, default, default!, default!, default, default);
+    }
+
+    [Fact]
+    public async Task OnlyADraftIsDeleted()
+    {
+        Stored(Make.Row("scheduled"));
+
         Assert.Equal("campaign_not_deletable", await CodeAsync(() => Service().DeleteAsync(Guid.NewGuid(), default)));
         await _repository.DidNotReceiveWithAnyArgs().DeleteDraftAsync(default, default, default, default);
     }
@@ -349,7 +321,7 @@ public sealed class CampaignServiceTests
     {
         await Assert.ThrowsAsync<BadRequestException>(() => Service().UpdateAsync(Guid.NewGuid(), Make.Request(), default));
 
-        _repository.UpdateAsync(default, default, default, default!, default, default).ReturnsForAnyArgs(CampaignWriteResult.Changed);
+        _repository.UpdateAsync(default, default, default, default!, default!, default, default).ReturnsForAnyArgs(CampaignWriteResult.Changed);
         Assert.Equal(
             "campaign_changed",
             await CodeAsync(() => Service().UpdateAsync(Guid.NewGuid(), Make.Request(expectedUpdatedAt: Make.Now), default)));
@@ -405,6 +377,31 @@ public sealed class CampaignServiceTests
         var campaign = await Service().GetAsync(row.Id, default);
 
         Assert.Equal(shown, campaign.Send is not null);
+    }
+
+    [Fact]
+    public async Task WhoOpenedAndWhoClicked_ReachTheCampaignAndTheList()
+    {
+        var row = Make.Row("sent");
+        (row.SentCount, row.TrackedCount, row.OpenedCount, row.ClickedCount) = (5, 4, 3, 1);
+        Stored(row);
+
+        var campaign = await Service().GetAsync(row.Id, default);
+
+        Assert.Equal(new CampaignSendResponse(5, 0, 0, null, null, 4, 3, 1), campaign.Send);
+
+        var listed = new CampaignListRow
+        {
+            Id = row.Id, WorkspaceId = row.WorkspaceId, Status = "sent", SentCount = 5, TrackedCount = 4, OpenedCount = 3, ClickedCount = 1
+        };
+        var draft = new CampaignListRow { Id = Guid.NewGuid(), WorkspaceId = row.WorkspaceId, Status = "draft" };
+        _repository.ListAsync(default, default, default!, default).ReturnsForAnyArgs(
+            new CampaignPage([listed, draft], 2, new Dictionary<string, int>()));
+
+        var page = await Service().ListAsync(new CampaignListQuery(), default);
+
+        Assert.Equal(new CampaignSendResponse(5, 0, 0, null, null, 4, 3, 1), page.Items[0].Send);
+        Assert.Null(page.Items[1].Send);
     }
 
     [Fact]
@@ -508,141 +505,49 @@ public sealed class CampaignServiceTests
     [Fact]
     public void EveryEndpointNamesAnExistingPermission()
     {
-        foreach (var controller in new[] { typeof(CampaignsController), typeof(ContactsController) })
+        foreach (var controller in new[] { typeof(CampaignsController) })
         {
             foreach (var action in controller.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             {
-                var policy = action.GetCustomAttribute<AuthorizeAttribute>()?.Policy;
-                Assert.True(policy?.StartsWith(PolicyNames.PermissionPrefix, StringComparison.Ordinal), $"{controller.Name}.{action.Name}");
-                Assert.Contains(policy![PolicyNames.PermissionPrefix.Length..], PermissionKeys.All);
+                var policies = action.GetCustomAttributes<AuthorizeAttribute>().Select(attribute => attribute.Policy).ToList();
+                Assert.True(policies.Count > 0, $"{controller.Name}.{action.Name}");
+                foreach (var policy in policies)
+                {
+                    Assert.True(policy?.StartsWith(PolicyNames.PermissionPrefix, StringComparison.Ordinal), $"{controller.Name}.{action.Name}");
+                    Assert.Contains(policy![PolicyNames.PermissionPrefix.Length..], PermissionKeys.All);
+                }
             }
         }
     }
 }
 
-public sealed class ContactServiceTests
+public sealed class CampaignSubjectDefaultTests
 {
-    private readonly IContactRepository _repository = Substitute.For<IContactRepository>();
-
-    public ContactServiceTests()
-    {
-        _repository.OrganizationHasCampaignsAsync(default, default, default).ReturnsForAnyArgs(true);
-        _repository.WorkspaceExistsAsync(default, default, default, default).ReturnsForAnyArgs(true);
-        _repository.ImportAsync(default, default, default, default!, default).ReturnsForAnyArgs(new ContactImportCounts(1, 0));
-    }
-
-    private ContactService Service(ITenantContext? tenant = null) =>
-        new(_repository, tenant ?? Make.Everything(), NullLogger<ContactService>.Instance);
-
-    private static MemoryStream Csv() => new(Encoding.UTF8.GetBytes(ContactImport.SampleCsv));
-
-    [Fact]
-    public async Task ReadingAndChangingNeedTheirOwnPermissions()
-    {
-        var viewer = Service(Make.Tenant(PermissionKeys.ContactsView));
-
-        await Assert.ThrowsAsync<ForbiddenException>(() => viewer.ImportAsync(Make.Workspace, Csv(), 10, default));
-        await Assert.ThrowsAsync<ForbiddenException>(() => viewer.DeleteAsync(Guid.NewGuid(), default));
-        await Assert.ThrowsAsync<ForbiddenException>(
-            () => Service(Make.Tenant()).ListAsync(new ContactListQuery(Make.Workspace), default));
-    }
-
-    [Fact]
-    public async Task AFileIsImportedIntoTheChosenWorkspaceOfTheCallersOrganization()
-    {
-        var result = await Service().ImportAsync(Make.Workspace, Csv(), 100, default);
-
-        Assert.Equal((1, 0, 0), (result.Added, result.Updated, result.Rejected));
-        await _repository.Received(1).ImportAsync(
-            Make.Agency, Make.User, Make.Workspace, Arg.Is<IReadOnlyList<ContactValues>>(rows => rows.Count == 1), default);
-    }
-
-    private static SaveContactRequest Form(string? email = "A@Example.com", DateTimeOffset? expected = null) => new()
-    {
-        WorkspaceId = Make.Workspace,
-        Uid = " C1 ",
-        Name = "Asha",
-        Email = email,
-        Mobile = "98765 43210",
-        Location = "Chennai",
-        ProductName = "Pro",
-        ClientName = "Acme",
-        Status = "Active",
-        ExpectedUpdatedAt = expected
-    };
-
-    private void Stored() => _repository.FindAsync(default, default, default, default)
-        .ReturnsForAnyArgs(new ContactRow { Id = Guid.NewGuid(), WorkspaceId = Make.Workspace, Uid = "C1", UpdatedAt = Make.Now });
-
-    [Fact]
-    public async Task OneContactIsCheckedAndCleanedAsARowOfAFileIs()
-    {
-        Stored();
-        _repository.InsertAsync(default, default, default, default, default!, default).ReturnsForAnyArgs(ContactWriteResult.Saved);
-
-        await Service().AddAsync(Form(), default);
-
-        await _repository.Received(1).InsertAsync(
-            Make.Agency, Make.User, Make.Workspace, Arg.Any<Guid>(),
-            new ContactValues("C1", "Asha", "a@example.com", "9876543210", "Chennai", "Pro", "Acme", "active"), default);
-    }
-
-    [Fact]
-    public async Task EveryWrongFieldIsReportedUnderItsOwnName()
-    {
-        var error = await Assert.ThrowsAsync<BadRequestException>(() => Service().AddAsync(new SaveContactRequest(), default));
-
-        Assert.Equal(
-            ["clientName", "email", "location", "mobile", "name", "productName", "status", "uid", "workspaceId"],
-            error.Errors!.Keys.Order(StringComparer.Ordinal));
-    }
-
     [Theory]
-    [InlineData(ContactWriteResult.UidTaken, "contact_exists")]
-    [InlineData(ContactWriteResult.Changed, "contact_changed")]
-    [InlineData(ContactWriteResult.NotFound, "contact_not_found")]
-    public async Task AnEditThatCannotBeWrittenSaysWhy(ContactWriteResult result, string code)
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void ABlankSubjectLine_IsTheCampaignName(string? subject)
     {
-        Stored();
-        _repository.UpdateAsync(default, default, default, default!, default, default).ReturnsForAnyArgs(result);
+        var errors = new Platform.Helpers.Validation.ValidationErrors();
 
-        var error = await Assert.ThrowsAnyAsync<AppException>(
-            () => Service().UpdateAsync(Guid.NewGuid(), Form(expected: Make.Now), default));
+        var values = CampaignRules.Check(
+            new SaveCampaignRequest { WorkspaceId = Guid.NewGuid(), Name = " Spring sale ", Subject = subject, BodyDoc = JsonDocument.Parse("""{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Hi"}]}]}""").RootElement.Clone() },
+            DateTimeOffset.UtcNow,
+            errors);
 
-        Assert.Equal(code, error.Code);
+        Assert.False(errors.Any);
+        Assert.Equal("Spring sale", values!.Subject);
     }
 
     [Fact]
-    public async Task AnEditNeedsAnExistingContactAndTheVersionItStartedFrom()
+    public void ABlankNameAndSubject_AreBothReported()
     {
-        await Assert.ThrowsAsync<NotFoundException>(() => Service().UpdateAsync(Guid.NewGuid(), Form(expected: Make.Now), default));
+        var errors = new Platform.Helpers.Validation.ValidationErrors();
 
-        Stored();
-        await Assert.ThrowsAsync<BadRequestException>(() => Service().UpdateAsync(Guid.NewGuid(), Form(), default));
-        await _repository.DidNotReceiveWithAnyArgs().UpdateAsync(default, default, default, default!, default, default);
-    }
+        CampaignRules.Check(new SaveCampaignRequest { WorkspaceId = Guid.NewGuid(), Name = " ", Subject = " " }, DateTimeOffset.UtcNow, errors);
 
-    [Fact]
-    public async Task AddingAndEditingNeedTheManagePermission()
-    {
-        var viewer = Service(Make.Tenant(PermissionKeys.ContactsView));
-
-        await Assert.ThrowsAsync<ForbiddenException>(() => viewer.AddAsync(Form(), default));
-        await Assert.ThrowsAsync<ForbiddenException>(() => viewer.UpdateAsync(Guid.NewGuid(), Form(), default));
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(ContactImport.MaxFileBytes + 1)]
-    public async Task AnEmptyOrTooLargeFileIsRefused(long length) =>
-        await Assert.ThrowsAsync<BadRequestException>(() => Service().ImportAsync(Make.Workspace, Csv(), length, default));
-
-    [Fact]
-    public async Task NothingIsImportedIntoSomebodyElsesWorkspace()
-    {
-        _repository.WorkspaceExistsAsync(default, default, default, default).ReturnsForAnyArgs(false);
-
-        await Assert.ThrowsAsync<NotFoundException>(() => Service().ImportAsync(Make.Workspace, Csv(), 100, default));
-        await _repository.DidNotReceiveWithAnyArgs().ImportAsync(default, default, default, default!, default);
+        Assert.Contains("name", errors.ToDictionary().Keys);
+        Assert.Contains("subject", errors.ToDictionary().Keys);
     }
 }

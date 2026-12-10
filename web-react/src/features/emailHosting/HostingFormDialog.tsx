@@ -6,13 +6,17 @@ import { FormError } from '@/components/ui/Notice';
 import { PasswordField, TextField } from '@/components/ui/fields';
 import { focusField } from '@/features/auth/hooks';
 import {
+  applyProvider,
   draftFrom,
   emailHostingLimits,
+  emailProviders,
   hostingBody,
   needsPassword,
   portAfterSecurityChange,
+  providerFor,
   securityOptions,
   validateHosting,
+  type EmailProvider,
   type HostingDraft,
 } from '@/lib/emailHosting';
 import { messageForEmailHostingError } from '@/lib/messages';
@@ -46,10 +50,24 @@ export function HostingFormDialog({
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // A saved configuration opens on its form, with the provider its server belongs to; a new one starts by choosing the provider.
+  const [provider, setProvider] = useState<EmailProvider>(() => providerFor(existing?.host ?? ''));
+  const [choosing, setChoosing] = useState(existing === null);
 
   useEffect(() => {
-    focusField(form.current, 'name');
-  }, []);
+    if (!choosing) {
+      focusField(form.current, 'name');
+    }
+  }, [choosing]);
+
+  function choose(next: EmailProvider) {
+    if (next.key !== provider.key) {
+      setDraft((current) => applyProvider(current, provider, next));
+    }
+    setProvider(next);
+    setError(null);
+    setChoosing(false);
+  }
 
   function set<K extends keyof HostingDraft>(key: K, value: HostingDraft[K]) {
     setTouched(true);
@@ -100,10 +118,43 @@ export function HostingFormDialog({
       ? 'The server, port or user name changed, so enter the password again.'
       : 'Leave empty to keep the saved password.';
 
+  if (choosing) {
+    return (
+      <Modal titleId={titleId} onClose={onClose}>
+        <h2 id={titleId}>Choose your email provider</h2>
+        <p className="muted small">Where is the mailbox you send from? This fills in the usual server settings for you.</p>
+        <ul className="pick-list" aria-label="Email providers">
+          {emailProviders.map((option) => (
+            <li key={option.key}>
+              <button className="button pick-item provider-item" type="button" onClick={() => choose(option)}>
+                <span className="choice-title">{option.name}</span>
+                <span className="choice-text">{option.summary}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="confirm-actions">
+          <button className="button" type="button" onClick={existing === null ? onClose : () => setChoosing(false)}>
+            Cancel
+          </button>
+        </div>
+      </Modal>
+    );
+  }
+
   return (
     <Modal titleId={titleId} onClose={onClose} dismissible={!touched && !busy} closeDisabled={busy}>
       <h2 id={titleId}>{existing ? 'Edit email hosting' : 'Add email hosting'}</h2>
-      <p className="muted small">The SMTP details from your email provider.</p>
+      <div className="hosting-provider">
+        <p>
+          <span className="muted">Provider: </span>
+          <strong>{provider.name}</strong>
+        </p>
+        <button className="button" type="button" disabled={busy} onClick={() => setChoosing(true)}>
+          Change provider
+        </button>
+      </div>
+      <p className="muted small">{provider.help}</p>
 
       <form ref={form} noValidate onSubmit={(event) => void submit(event)}>
         <TextField
@@ -122,7 +173,7 @@ export function HostingFormDialog({
           id="hostingHost"
           name="host"
           label="SMTP server"
-          placeholder="smtp.example.com"
+          placeholder={provider.hostPlaceholder}
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}

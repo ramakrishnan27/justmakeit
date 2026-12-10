@@ -44,16 +44,16 @@ export function toEmailSaveBody(draft: EmailDraft, expectedUpdatedAt?: string): 
   };
 }
 
-/** What is missing before a save can succeed, by field. Empty when nothing is. */
-export function emailDraftProblems(draft: EmailDraft): Partial<Record<'name' | 'subject' | 'bodyDoc', string>> {
-  const problems: Partial<Record<'name' | 'subject' | 'bodyDoc', string>> = {};
+/**
+ * What is missing before a save can succeed, by field. Empty when nothing is. The subject may stay empty (the server uses the name),
+ * and a drawn email has no message yet: it is made from the canvas when it is saved.
+ */
+export function emailDraftProblems(draft: EmailDraft, options: { canvas?: boolean } = {}): Partial<Record<'name' | 'bodyDoc', string>> {
+  const problems: Partial<Record<'name' | 'bodyDoc', string>> = {};
   if (draft.name.trim().length === 0) {
     problems.name = 'Name is required.';
   }
-  if (draft.subject.trim().length === 0) {
-    problems.subject = 'Subject is required.';
-  }
-  if (isDocEmpty(draft.bodyDoc)) {
+  if (!options.canvas && isDocEmpty(draft.bodyDoc)) {
     problems.bodyDoc = 'Write the email before saving.';
   }
   return problems;

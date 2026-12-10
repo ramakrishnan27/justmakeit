@@ -43,7 +43,8 @@ public static class CampaignRules
         }
 
         var name = Line(request.Name, "name", "Campaign name", MaxName, required: true, errors);
-        var subject = Line(request.Subject, "subject", "Subject line", MaxSubject, required: true, errors);
+        // The subject line may be left empty: the name is used.
+        var subject = Line(string.IsNullOrWhiteSpace(request.Subject) ? request.Name : request.Subject, "subject", "Subject line", MaxSubject, required: true, errors);
         var previewText = Line(request.PreviewText, "previewText", "Preview text", MaxPreviewText, required: false, errors);
         var (document, text) = Body(request.BodyDoc, errors);
         var audience = Audience(request.Audience, errors);
@@ -158,7 +159,7 @@ public static class CampaignRules
         }
 
         var documentErrors = new ValidationErrors();
-        RichTextDocument.Validate(document, "bodyDoc", documentErrors);
+        RichTextDocument.Validate(document, "bodyDoc", documentErrors, email: true);
         if (documentErrors.Any)
         {
             foreach (var message in documentErrors.ToDictionary()["bodyDoc"])

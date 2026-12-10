@@ -246,6 +246,124 @@ describe('the rich text editor (Tiptap)', () => {
     expect(problemsWith(current())).toEqual([]);
   });
 
+  describe('the link text', () => {
+    const t = (text: string, marks?: RichNode['marks']): RichNode => ({ type: 'text', text, ...(marks ? { marks } : {}) });
+    const para = (...content: RichNode[]): RichNode => ({ type: 'paragraph', content });
+    const doc = (...content: RichNode[]): RichDoc => ({ type: 'doc', content });
+    const select = (from: number, to: number) =>
+      act(() => {
+        (surface() as unknown as { editor: { commands: { setTextSelection: (range: { from: number; to: number }) => void } } }).editor.commands.setTextSelection({ from, to });
+      });
+    const link = (href: string) => ({ type: 'link', attrs: { href } });
+    const apply = () => fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    const words = (index = 0) => current().content?.[0]?.content?.[index];
+
+    it('writes the words that are clicked, and the address they lead to', async () => {
+      render(<Harness />);
+      await screen.findByRole('textbox', { name: 'Post Editor' });
+
+      press('Link');
+      fireEvent.change(screen.getByLabelText('Link text'), { target: { value: 'Visit our site' } });
+      fireEvent.change(screen.getByLabelText('Link address'), { target: { value: 'example.com/offer' } });
+      apply();
+
+      await waitFor(() => expect(words()).toMatchObject({ type: 'text', text: 'Visit our site' }));
+      expect(words()?.marks?.[0]).toMatchObject({ type: 'link', attrs: { href: 'https://example.com/offer' } });
+      expect(plainText(current())).toBe('Visit our site');
+      expect(problemsWith(current())).toEqual([]);
+    });
+
+    it('shows the address when no words were written', async () => {
+      render(<Harness />);
+      await screen.findByRole('textbox', { name: 'Post Editor' });
+
+      press('Link');
+      fireEvent.change(screen.getByLabelText('Link text'), { target: { value: '   ' } });
+      fireEvent.change(screen.getByLabelText('Link address'), { target: { value: 'https://example.com' } });
+      apply();
+
+      await waitFor(() => expect(words()).toMatchObject({ text: 'https://example.com' }));
+    });
+
+    it('offers the selected words as the link text, and links them as they are', async () => {
+      render(<Harness initial={doc(para(t('Hello world')))} />);
+      await screen.findByRole('textbox', { name: 'Post Editor' });
+      select(7, 12);
+
+      press('Link');
+      expect((screen.getByLabelText('Link text') as HTMLInputElement).value).toBe('world');
+      fireEvent.change(screen.getByLabelText('Link address'), { target: { value: 'https://example.com' } });
+      apply();
+
+      await waitFor(() => expect(current().content?.[0]?.content?.some((node) => node.marks?.some((mark) => mark.type === 'link'))).toBe(true));
+      expect(plainText(current())).toBe('Hello world');
+      expect(current().content?.[0]?.content?.find((node) => node.text === 'world')?.marks?.[0]).toMatchObject({ type: 'link' });
+    });
+
+    it('replaces the selected words when the link text is changed, keeping what was on them', async () => {
+      render(<Harness initial={doc(para(t('Hello '), t('world', [{ type: 'bold' }])))} />);
+      await screen.findByRole('textbox', { name: 'Post Editor' });
+      select(7, 12);
+
+      press('Link');
+      fireEvent.change(screen.getByLabelText('Link text'), { target: { value: 'our shop' } });
+      fireEvent.change(screen.getByLabelText('Link address'), { target: { value: 'https://example.com/shop' } });
+      apply();
+
+      await waitFor(() => expect(plainText(current())).toBe('Hello our shop'));
+      const shop = current().content?.[0]?.content?.find((node) => node.text === 'our shop');
+      expect(shop?.marks?.map((mark) => mark.type).sort()).toEqual(['bold', 'link']);
+      expect(shop?.marks?.find((mark) => mark.type === 'link')).toMatchObject({ attrs: { href: 'https://example.com/shop' } });
+      expect(problemsWith(current())).toEqual([]);
+    });
+
+    it('opens an existing link with its words and address, and a new address keeps the words', async () => {
+      render(<Harness initial={doc(para(t('See '), t('our site', [link('https://old.example.com')])))} />);
+      await screen.findByRole('textbox', { name: 'Post Editor' });
+      select(7, 7);
+
+      press('Link');
+      expect((screen.getByLabelText('Link text') as HTMLInputElement).value).toBe('our site');
+      expect((screen.getByLabelText('Link address') as HTMLInputElement).value).toBe('https://old.example.com');
+      fireEvent.change(screen.getByLabelText('Link address'), { target: { value: 'https://new.example.com' } });
+      apply();
+
+      await waitFor(() => expect(JSON.stringify(current())).toContain('new.example.com'));
+      expect(plainText(current())).toBe('See our site');
+      expect(JSON.stringify(current())).not.toContain('old.example.com');
+    });
+
+    it('changes the words of an existing link', async () => {
+      render(<Harness initial={doc(para(t('See '), t('our site', [link('https://example.com')])))} />);
+      await screen.findByRole('textbox', { name: 'Post Editor' });
+      select(7, 7);
+
+      press('Link');
+      fireEvent.change(screen.getByLabelText('Link text'), { target: { value: 'the shop' } });
+      apply();
+
+      await waitFor(() => expect(plainText(current())).toBe('See the shop'));
+      expect(current().content?.[0]?.content?.find((node) => node.text === 'the shop')?.marks?.[0]).toMatchObject({
+        type: 'link',
+        attrs: { href: 'https://example.com' },
+      });
+    });
+
+    it('does not ask for words when the selection runs across blocks', async () => {
+      render(<Harness initial={doc(para(t('First')), para(t('Second')))} />);
+      await screen.findByRole('textbox', { name: 'Post Editor' });
+      select(2, 10);
+
+      press('Link');
+
+      expect(screen.queryByLabelText('Link text')).toBeNull();
+      fireEvent.change(screen.getByLabelText('Link address'), { target: { value: 'https://example.com' } });
+      apply();
+      await waitFor(() => expect(JSON.stringify(current())).toContain('https://example.com'));
+      expect(plainText(current())).toBe('First\n\nSecond');
+    });
+  });
+
   it('has an emoji picker that types the emoji', async () => {
     render(<Harness />);
     await screen.findByRole('textbox', { name: 'Post Editor' });

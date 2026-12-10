@@ -80,8 +80,9 @@ public sealed class MigrationTests(PostgresFixture postgres) : IAsyncLifetime
         // assertion still said 13 after it, so it was already stale), 014_content_studio.sql fourteen,
         // 016_media_library.sql ten (media_assets and the nine tables around it) and 018_email_hosting.sql one
         // (email_hosting_configs), 019_email_templates.sql one (email_templates) and 020_campaigns.sql two (contacts, campaigns) and 021_email_sending.sql three (campaign_sends,
-        // campaign_deliveries, email_suppressions); a second run adds none.
-        Assert.Equal(46, await DbTestSupport.ScalarAsync<long>(
+        // campaign_deliveries, email_suppressions) and 023_email_tracking.sql two (campaign_links, campaign_events) and 024_email_images.sql one (email_images), 025_email_library.sql two (email_library_templates, email_library_images) and 026_email_library_layouts.sql one (email_library_layouts) and 027_email_design_layouts.sql two (email_template_layouts, campaign_layouts); a second run
+        // adds none.
+        Assert.Equal(54, await DbTestSupport.ScalarAsync<long>(
             owner,
             "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace " +
             "WHERE n.nspname = 'public' AND c.relkind = 'r'"));

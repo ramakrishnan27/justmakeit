@@ -1,7 +1,7 @@
 // What the campaign pages hold, and the rules they can check before asking the server. Plain TypeScript, no React. The server checks
-// everything again; a test keeps the limits equal to CampaignRules.cs and ContactImport.cs.
+// everything again; a test keeps the limits equal to CampaignRules.cs.
 
-import type { Campaign, CampaignAudience, CampaignChannel, CampaignSend, SaveCampaignBody } from '@/api/campaigns';
+import type { Campaign, CampaignAudience, CampaignChannel, CampaignLog, CampaignSend, SaveCampaignBody } from '@/api/campaigns';
 import type { RichDoc } from '@/api/content';
 import type { EmailTemplate } from '@/api/emailTemplates';
 import type { BadgeTone } from '@/components/ui/Badge';
@@ -9,7 +9,6 @@ import { fromLocalInput, toLocalInput } from '@/features/content/localTime';
 import { emptyDoc, isDocEmpty } from '@/features/content/richText/doc';
 
 export const campaignLimits = Object.freeze({ name: 120, subject: 200, previewText: 150 });
-export const contactFileLimits = Object.freeze({ bytes: 5 * 1024 * 1024, rows: 20_000 });
 
 /** The kinds of campaign. Only email can be written so far; the others are shown as coming soon. */
 export const CAMPAIGN_CHANNELS: ReadonlyArray<{ value: CampaignChannel; label: string; available: boolean }> = [
@@ -42,6 +41,11 @@ export const CAMPAIGN_STATUS_FILTERS = [
 ] as const;
 
 /** Words for every reason a campaign stops (a test compares the codes with the server's). */
+/** Whether a campaign can still be edited: until sending starts. A sent or sending one never can. A mirror of the server's rule. */
+export function isEditableStatus(status: string): boolean {
+  return status === 'draft' || status === 'scheduled' || status === 'failed';
+}
+
 export const SEND_PROBLEMS: Readonly<Record<string, string>> = {
   missed_time: 'Its time passed while the server was not running, so it was not sent.',
   workspace_deleted: 'Its product or client was deleted.',
@@ -73,6 +77,74 @@ export function sendCounts(send: CampaignSend): string {
   return parts.filter(Boolean).join(' · ');
 }
 
+/**
+ * "Opened 3 of 4 (75%) · Clicked 1 (25%)": how many of the emails that carry tracking were opened and followed. "Opens not tracked" when
+ * mail went out without tracking (recipients could not reach this server, or it was sent before tracking existed). Null when nothing
+ * was sent. Opens are approximate: some mail apps load pictures on their own, and some never do.
+ */
+export function engagementText(send: CampaignSend): string | null {
+  if (send.sent === 0) {
+    return null;
+  }
+  if (send.tracked === 0) {
+    return 'Opens not tracked';
+  }
+  // Never more than the emails that could tell: a count past them would be a reading of something that was not tracked.
+  const upTo = (count: number) => Math.min(count, send.tracked);
+  const percent = (count: number) => Math.round((upTo(count) / send.tracked) * 100);
+  return `Opened ${upTo(send.opened)} of ${send.tracked} (${percent(send.opened)}%) · Clicked ${upTo(send.clicked)} (${percent(send.clicked)}%)`;
+}
+
+/** The report's filters, as the server knows them (a test compares them). */
+export const LOG_STATUS_FILTERS = [
+  { value: 'sent', label: 'Sent' },
+  { value: 'failed', label: 'Failed' },
+  { value: 'waiting', label: 'Not sent yet' },
+  { value: 'skipped', label: 'Skipped' },
+] as const;
+
+export const LOG_ACTIVITY_FILTERS = [
+  { value: 'opened', label: 'Opened' },
+  { value: 'not_opened', label: 'Not opened' },
+  { value: 'clicked', label: 'Clicked' },
+  { value: 'not_clicked', label: 'Not clicked' },
+  { value: 'unsubscribed', label: 'Unsubscribed' },
+] as const;
+
+export function deliveryStatus(status: string): { label: string; tone: BadgeTone } {
+  switch (status) {
+    case 'sent':
+      return { label: 'Sent', tone: 'paid' };
+    case 'failed':
+      return { label: 'Failed', tone: 'danger' };
+    case 'skipped':
+      return { label: 'Skipped', tone: 'muted' };
+    default:
+      return { label: 'Not sent yet', tone: 'muted' };
+  }
+}
+
+/** Why one recipient was not sent to: the server's code in words, or what the mail server said. */
+export function deliveryError(error: string): string {
+  if (error === 'interrupted') {
+    return 'Sending was interrupted. It is not sent again, because it may have arrived.';
+  }
+  return SEND_PROBLEMS[error] ?? error;
+}
+
+/** What to say about opens and clicks that cannot be known. Null when every sent email was tracked, or nothing was sent. */
+export function trackingNote({ summary, trackingAvailable }: Pick<CampaignLog, 'summary' | 'trackingAvailable'>): string | null {
+  if (summary.sent === 0 || summary.tracked >= summary.sent) {
+    return null;
+  }
+  if (summary.tracked > 0) {
+    return `Opens and clicks are known for ${summary.tracked} of the ${summary.sent} emails sent. The others were sent without tracking.`;
+  }
+  return trackingAvailable
+    ? 'These emails were sent without open and click tracking. Campaigns sent from now on are tracked.'
+    : 'Opens and clicks are not tracked: the app has no public https address that recipients can reach. Delivery and times are recorded.';
+}
+
 /** What taking a campaign back to draft is called for its status, or null when it cannot be. */
 export function backToDraftLabel(status: string): string | null {
   if (status === 'sending') {
@@ -83,12 +155,6 @@ export function backToDraftLabel(status: string): string | null {
 
 export const campaignStatusLabel = (status: string) => statuses[status]?.label ?? status;
 export const campaignStatusTone = (status: string): BadgeTone => statuses[status]?.tone ?? 'muted';
-
-export const CONTACT_STATUSES = [
-  { value: 'active', label: 'Active', tone: 'accent' as BadgeTone },
-  { value: 'inactive', label: 'Inactive', tone: 'muted' as BadgeTone },
-  { value: 'unsubscribed', label: 'Unsubscribed', tone: 'danger' as BadgeTone },
-] as const;
 
 export interface CampaignDraft {
   workspaceId: string;
@@ -145,14 +211,11 @@ export function toCampaignSaveBody(draft: CampaignDraft, expectedUpdatedAt?: str
   };
 }
 
-/** What is missing before a draft can be saved, by field. Empty when nothing is. */
-export function campaignDraftProblems(draft: CampaignDraft): Partial<Record<'name' | 'subject', string>> {
-  const problems: Partial<Record<'name' | 'subject', string>> = {};
+/** The subject line may stay empty: the server uses the campaign's name. */
+export function campaignDraftProblems(draft: CampaignDraft): Partial<Record<'name', string>> {
+  const problems: Partial<Record<'name', string>> = {};
   if (draft.name.trim().length === 0) {
     problems.name = 'Campaign name is required.';
-  }
-  if (draft.subject.trim().length === 0) {
-    problems.subject = 'Subject line is required.';
   }
   return problems;
 }
@@ -190,15 +253,4 @@ export function applyEmailTemplate(draft: CampaignDraft, template: EmailTemplate
     previewText: template.previewText,
     bodyDoc: template.bodyDoc,
   };
-}
-
-/** Why a chosen file will not be sent, found before anything is sent. Null when it can be. */
-export function contactFileProblem(file: Pick<File, 'name' | 'size'>): string | null {
-  if (!/\.(csv|txt)$/i.test(file.name)) {
-    return 'Choose a CSV file. In Excel, use Save As and pick “CSV UTF-8”.';
-  }
-  if (file.size === 0) {
-    return 'That file is empty.';
-  }
-  return file.size > contactFileLimits.bytes ? 'The file must be at most 5 MB.' : null;
 }

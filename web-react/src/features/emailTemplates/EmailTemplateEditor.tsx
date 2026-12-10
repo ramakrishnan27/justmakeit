@@ -7,9 +7,15 @@ import type { Workspace } from '@/api/types';
 import { useCan } from '@/access/hooks';
 import { PERMISSIONS } from '@/access/permissions';
 import { Icon } from '@/components/icons/Icon';
+import type { Layout } from '@/features/admin/designStudio/sdk';
+import { CanvasEmailPanel } from '@/features/emailDesign/CanvasEmailPanel';
+import { EmailModeSwitch } from '@/features/emailDesign/EmailModeSwitch';
+import { useCanvasEmail } from '@/features/emailDesign/useCanvasEmail';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { PageTitle } from '@/components/ui/PageTitle';
 import { RichTextEditor } from '@/features/content/richText/RichTextEditor';
+import { countImages } from '@/features/content/richText/emailImages';
+import { useEmailImageSupport } from '@/features/content/richText/useEmailImageSupport';
 import { isDocEmpty, plainText } from '@/features/content/richText/doc';
 import { useLeaveGuard } from '@/features/content/useLeaveGuard';
 import {
@@ -34,6 +40,7 @@ import { useEmailTemplatesApi, type HandOver } from './hooks';
  */
 export function EmailTemplateEditor({
   template: initialTemplate,
+  layout,
   initialDraft,
   emailEnabled,
   workspaces,
@@ -44,6 +51,8 @@ export function EmailTemplateEditor({
   onReload,
 }: {
   template: EmailTemplate | null;
+  /** The canvas the template was drawn on, or null for one written as text (or a new one). */
+  layout: Layout | null;
   initialDraft: EmailDraft;
   emailEnabled: boolean;
   workspaces: readonly Pick<Workspace, 'id' | 'name'>[];
@@ -62,6 +71,10 @@ export function EmailTemplateEditor({
 
   const [template, setTemplate] = useState(initialTemplate);
   const [draft, setDraft] = useState(initialDraft);
+  const images = useEmailImageSupport(draft.workspaceId, workspaceWord.toLowerCase());
+  const design = useCanvasEmail({ layout, upload: images.upload });
+  const canvas = design.mode === 'canvas';
+  const pictureCount = countImages(draft.bodyDoc);
   const [saved, setSaved] = useState(initialDraft);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -73,7 +86,7 @@ export function EmailTemplateEditor({
   const [pendingCopy, setPendingCopy] = useState<Template | null>(null);
 
   const readOnly = !canManage || !emailEnabled;
-  const dirty = !emailDraftsEqual(draft, saved);
+  const dirty = (canvas && design.changed) || !emailDraftsEqual(draft, saved);
   const guard = useLeaveGuard(dirty && !readOnly);
 
   const update = useCallback((change: Partial<EmailDraft>) => setDraft((current) => ({ ...current, ...change })), []);
@@ -82,7 +95,7 @@ export function EmailTemplateEditor({
   async function persist(): Promise<EmailTemplate | null> {
     setNotice(null);
     setConflict(false);
-    const missing = emailDraftProblems(draft);
+    const missing = emailDraftProblems(draft, { canvas });
     if (Object.keys(missing).length > 0) {
       setFields(Object.fromEntries(Object.entries(missing).map(([field, message]) => [field, [message]])));
       setProblem('Fill in what is marked below.');
@@ -92,18 +105,41 @@ export function EmailTemplateEditor({
     setBusy(true);
     setProblem(null);
     setFields({});
+    let result: EmailTemplate | null = null;
     try {
-      const result = template
-        ? await email.update(template.id, toEmailSaveBody(draft, template.updatedAt))
-        : await email.create(toEmailSaveBody(draft));
+      // A drawn email is saved as the picture of its canvas (one picture, uploaded for this product or client).
+      let toSave = draft;
+      let kept: Layout | null = null;
+      if (canvas) {
+        const drawing = await design.draw(draft.name);
+        if (drawing.status === 'problem') {
+          setProblem(drawing.message);
+          return null;
+        }
+        if (drawing.status === 'drawn') {
+          toSave = { ...draft, bodyDoc: drawing.bodyDoc };
+          kept = drawing.layout;
+        }
+      }
+
+      result = template
+        ? await email.update(template.id, toEmailSaveBody(toSave, template.updatedAt))
+        : await email.create(toEmailSaveBody(toSave));
       const canonical = draftFromEmailTemplate(result);
       setTemplate(result);
       setDraft(canonical);
       setSaved(canonical);
+
+      if (kept) {
+        await email.saveLayout(result.id, kept);
+        design.saved(kept);
+      }
       return result;
     } catch (error) {
       setConflict(error instanceof ApiError && error.code === 'email_template_changed');
-      setProblem(messageForEmailTemplateError(error));
+      setProblem(
+        result ? 'The design was saved, but its canvas could not be kept for editing. Press Save again.' : messageForEmailTemplateError(error),
+      );
       setFields(contentFieldProblems(error));
       return null;
     } finally {
@@ -226,7 +262,7 @@ export function EmailTemplateEditor({
         </div>
       ) : null}
 
-      <div className="email-grid">
+      <div className={canvas ? 'email-grid email-grid-wide' : 'email-grid'}>
         <fieldset className="editor-fields" disabled={readOnly}>
           <legend className="visually-hidden">The email</legend>
           <section className="panel" aria-labelledby="email-panel">
@@ -238,7 +274,8 @@ export function EmailTemplateEditor({
                 <select
                   id="email-workspace"
                   value={draft.workspaceId}
-                  disabled={template !== null}
+                  disabled={template !== null || pictureCount > 0}
+                  title={pictureCount > 0 && template === null ? `The pictures belong to this ${workspaceWord.toLowerCase()}. Remove them to choose another.` : undefined}
                   onChange={(event) => update({ workspaceId: event.target.value })}
                 >
                   {workspaces.map((workspace) => (
@@ -266,13 +303,15 @@ export function EmailTemplateEditor({
             </div>
 
             <div className="field">
-              <label htmlFor="email-subject">Subject</label>
+              <label htmlFor="email-subject">
+                Subject <span className="muted">(Optional)</span>
+              </label>
               <input
                 id="email-subject"
                 type="text"
                 className="title-input"
                 maxLength={emailTemplateLimits.subject}
-                placeholder="What the inbox shows"
+                placeholder="Left empty, the template's name is used"
                 value={draft.subject}
                 aria-describedby={described('subject')}
                 onChange={(event) => update({ subject: event.target.value })}
@@ -281,39 +320,29 @@ export function EmailTemplateEditor({
               {fieldError('subject')}
             </div>
 
-            <div className="field">
-              <label htmlFor="email-preview-text">
-                Preview text <span className="muted">(Optional)</span>
-              </label>
-              <input
-                id="email-preview-text"
-                type="text"
-                maxLength={emailTemplateLimits.previewText}
-                value={draft.previewText}
-                aria-describedby={described('previewText') ?? 'email-preview-text-hint'}
-                onChange={(event) => update({ previewText: event.target.value })}
-              />
-              {counter(draft.previewText, emailTemplateLimits.previewText)}
-              <p className="hint" id="email-preview-text-hint">
-                Shown after the subject in many inboxes. Left empty, the start of the message is shown.
-              </p>
-              {fieldError('previewText')}
-            </div>
+            <EmailModeSwitch design={design} disabled={readOnly} />
 
             <h3 id="email-body-label" className="email-body-label">
-              Message
+              {canvas ? 'Design' : 'Message'}
             </h3>
-            <RichTextEditor
-              value={draft.bodyDoc}
-              onChange={(bodyDoc) => update({ bodyDoc })}
-              disabled={readOnly}
-              labelledBy="email-body-label"
-              placeholder="Write your email…"
-            />
+            {canvas ? (
+              <CanvasEmailPanel design={design} images={images} />
+            ) : (
+              <RichTextEditor
+                value={draft.bodyDoc}
+                onChange={(bodyDoc) => update({ bodyDoc })}
+                disabled={readOnly}
+                labelledBy="email-body-label"
+                variant="email"
+                images={images}
+                placeholder="Write your email…"
+              />
+            )}
             {fieldError('bodyDoc')}
           </section>
         </fieldset>
 
+        {canvas ? null : (
         <div className="email-side">
           {canReadContent && !readOnly ? (
             <section className="panel" aria-labelledby="email-copy">
@@ -334,6 +363,7 @@ export function EmailTemplateEditor({
             </div>
           </section>
         </div>
+        )}
       </div>
 
       <div className="action-bar" role="group" aria-label="Template actions">

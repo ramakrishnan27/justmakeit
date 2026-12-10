@@ -19,6 +19,8 @@ namespace Platform.Email.Services;
 /// </summary>
 public sealed class CampaignService(
     ICampaignRepository repository,
+    IEmailImageRepository images,
+    IEmailLayoutRepository layouts,
     ITenantContext tenant,
     TimeProvider time,
     ISmtpPasswordProtector protector,
@@ -43,7 +45,7 @@ public sealed class CampaignService(
             .Select(row => new CampaignListItemResponse(
                 row.Id, row.WorkspaceId, row.Channel, row.Name, row.Subject, row.Excerpt, row.Status, row.ScheduledAt, row.Recipients,
                 row.CreatedAt, row.UpdatedAt,
-                Send(row.Status, row.SentCount, row.FailedCount, row.WaitingCount, row.Problem, row.ProblemDetail)))
+                Send(row)))
             .ToList();
 
         return new CampaignListResponse(
@@ -98,6 +100,7 @@ public sealed class CampaignService(
         var values = Check(request, new ValidationErrors());
         await CampaignAccess.RequireWorkspaceAsync(repository, agencyId, userId, values.WorkspaceId, cancellationToken);
         await RequireEmailEnabledAsync(agencyId, userId, cancellationToken);
+        await EmailImageAccess.RequireReferencedAsync(images, agencyId, userId, values.WorkspaceId, values.BodyDoc, cancellationToken);
 
         var id = Guid.NewGuid();
         Check(await repository.InsertAsync(agencyId, userId, id, values, cancellationToken));
@@ -110,7 +113,7 @@ public sealed class CampaignService(
     {
         var (agencyId, userId) = await RequireAsync(PermissionKeys.CampaignsCreate, "write campaigns", cancellationToken);
         var current = await RequireCampaignAsync(agencyId, userId, id, cancellationToken);
-        RequireDraft(current);
+        RequireEditable(current);
 
         var errors = new ValidationErrors();
         if (request.ExpectedUpdatedAt is null)
@@ -121,8 +124,27 @@ public sealed class CampaignService(
         var values = Check(request, errors);
         await CampaignAccess.RequireWorkspaceAsync(repository, agencyId, userId, values.WorkspaceId, cancellationToken);
         await RequireEmailEnabledAsync(agencyId, userId, cancellationToken);
+        await EmailImageAccess.RequireReferencedAsync(images, agencyId, userId, values.WorkspaceId, values.BodyDoc, cancellationToken);
 
-        Check(await repository.UpdateAsync(agencyId, userId, id, values, request.ExpectedUpdatedAt!.Value, cancellationToken));
+        if (current.Status != CampaignValues.Draft)
+        {
+            // A scheduled or failed campaign keeps its time, its product or client (the email hosting belongs to it) and, when it
+            // is scheduled, somebody to send to: the same things scheduling asked for.
+            if (values.WorkspaceId != current.WorkspaceId)
+            {
+                throw new ConflictException(
+                    "Take the campaign back to draft to move it to another product or client.", "campaign_workspace_locked");
+            }
+
+            if (current.Status == CampaignValues.Scheduled
+                && await repository.CountRecipientsAsync(agencyId, userId, values.WorkspaceId, values.Audience, cancellationToken) == 0)
+            {
+                throw new ConflictException("The audience has nobody to send to.", "no_recipients");
+            }
+        }
+
+        Check(await repository.UpdateAsync(
+            agencyId, userId, id, current.Status, values, request.ExpectedUpdatedAt!.Value, cancellationToken));
 
         logger.LogInformation("User {UserId} edited campaign {CampaignId}", userId, id);
         return ToResponse(await RequireCampaignAsync(agencyId, userId, id, cancellationToken));
@@ -140,6 +162,8 @@ public sealed class CampaignService(
             source.WorkspaceId, source.Channel, EmailTemplateRules.CopyName(source.Name, 1), source.Subject, source.PreviewText,
             source.BodyDoc, source.BodyText, source.Audience, ScheduledAt: null);
         Check(await repository.InsertAsync(agencyId, userId, copyId, values, cancellationToken));
+        // A drawn campaign keeps its canvas in the copy, so the copy opens in the canvas editor too.
+        await layouts.CopyAsync(agencyId, userId, EmailLayoutKind.Campaign, id, copyId, cancellationToken);
 
         logger.LogInformation("User {UserId} copied campaign {CampaignId} as {CopyId}", userId, id, copyId);
         return ToResponse(await RequireCampaignAsync(agencyId, userId, copyId, cancellationToken));
@@ -220,7 +244,8 @@ public sealed class CampaignService(
     {
         var (agencyId, userId) = await RequireAsync(PermissionKeys.CampaignsView, "see campaigns", cancellationToken);
         var row = await RequireCampaignAsync(agencyId, userId, id, cancellationToken);
-        return EmailRenderer.ToHtml(row.Subject, row.PreviewText, Parse(row.BodyDoc));
+        var sources = await EmailImageAccess.PreviewSourcesAsync(images, agencyId, userId, row.BodyDoc, cancellationToken);
+        return EmailRenderer.ToHtml(row.Subject, row.PreviewText, Parse(row.BodyDoc), imageSource: sources);
     }
 
     public async Task<AudienceOptionsResponse> AudienceOptionsAsync(Guid? workspaceId, CancellationToken cancellationToken)
@@ -328,6 +353,16 @@ public sealed class CampaignService(
     private async Task<CampaignRow> RequireCampaignAsync(Guid agencyId, Guid userId, Guid id, CancellationToken cancellationToken) =>
         await repository.FindAsync(agencyId, userId, id, cancellationToken) ?? throw NotFound();
 
+    /// <summary>A campaign can be changed until sending starts: a sent or sending one never.</summary>
+    private static void RequireEditable(CampaignRow row)
+    {
+        if (row.Status is not (CampaignValues.Draft or CampaignValues.Scheduled or CampaignValues.Failed))
+        {
+            throw new ConflictException(
+                "A campaign that is being sent or was sent cannot be changed. Duplicate it to send another.", "campaign_not_editable");
+        }
+    }
+
     private static void RequireDraft(CampaignRow row)
     {
         if (row.Status != CampaignValues.Draft)
@@ -367,11 +402,18 @@ public sealed class CampaignService(
         return new CampaignResponse(
             row.Id, row.WorkspaceId, row.Channel, row.Name, row.Subject, row.PreviewText, Parse(row.BodyDoc), row.BodyText, audience,
             row.Status, row.ScheduledAt, row.Recipients, row.CreatedAt, row.UpdatedAt,
-            Send(row.Status, row.SentCount, row.FailedCount, row.WaitingCount, row.Problem, row.ProblemDetail));
+            Send(row));
     }
 
-    private static CampaignSendResponse? Send(string status, int sent, int failed, int waiting, string? problem, string? detail) =>
+    private static CampaignSendResponse? Send(CampaignRow row) =>
+        Send(row.Status, row.SentCount, row.FailedCount, row.WaitingCount, row.TrackedCount, row.OpenedCount, row.ClickedCount, row.Problem, row.ProblemDetail);
+
+    private static CampaignSendResponse? Send(CampaignListRow row) =>
+        Send(row.Status, row.SentCount, row.FailedCount, row.WaitingCount, row.TrackedCount, row.OpenedCount, row.ClickedCount, row.Problem, row.ProblemDetail);
+
+    private static CampaignSendResponse? Send(
+        string status, int sent, int failed, int waiting, int tracked, int opened, int clicked, string? problem, string? detail) =>
         status is CampaignValues.Sending or CampaignValues.Sent or CampaignValues.Failed || sent > 0
-            ? new CampaignSendResponse(sent, failed, waiting, problem, detail)
+            ? new CampaignSendResponse(sent, failed, waiting, problem, detail, tracked, opened, clicked)
             : null;
 }

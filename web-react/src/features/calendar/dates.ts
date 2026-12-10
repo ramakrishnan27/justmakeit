@@ -69,6 +69,21 @@ export function rangeOf(days: readonly string[]): { from: string; to: string } {
   return { from: dayStart(days[0] as string).toISOString(), to: dayStart(addDays(days[days.length - 1] as string, 1)).toISOString() };
 }
 
+/**
+ * The time something new on a day starts at, as "HH:MM": the hour asked for while it is still to come, otherwise 09:00, or the next
+ * full hour when that has passed today.
+ */
+export function startTime(day: string, now: Date, hour?: number): string {
+  const today = dayKey(now);
+  if (hour !== undefined && (day > today || hour > now.getHours())) {
+    return `${pad(hour)}:00`;
+  }
+  if (day !== today || now.getHours() < 9) {
+    return '09:00';
+  }
+  return `${pad(Math.min(23, now.getHours() + 1))}:${now.getHours() >= 23 ? '59' : '00'}`;
+}
+
 /** The instant of a day at a time of day, on the viewer's clock, as ISO text. */
 export function atTime(key: string, hours: number, minutes: number): string {
   const date = dayStart(key);

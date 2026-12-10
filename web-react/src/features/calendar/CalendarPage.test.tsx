@@ -100,12 +100,28 @@ describe('the calendar page', () => {
     });
     await waitFor(() => expect(within(panel()).getByText('2 posts')).toBeTruthy());
 
-    fireEvent.click(screen.getByRole('button', { name: 'Draft' }));
+    // No buttons of their own beside the lists.
+    const bar = screen.getByRole('group', { name: 'Filters' });
+    expect(within(bar).queryByRole('button', { name: /^(Instagram|Email|Draft|Scheduled|Published|Failed)$/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Status: All Statuses' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Draft' }));
     await waitFor(() => expect(within(panel()).getByText('1 post')).toBeTruthy());
     expect(within(panel()).getByRole('heading', { name: 'Idea b' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Draft' }));
+    expect(screen.getByRole('button', { name: 'Status: Draft' })).toBeTruthy();
 
-    fireEvent.click(within(screen.getByRole('group', { name: 'Filters' })).getByRole('button', { name: 'Instagram' }));
+    // The list stays open for a second choice.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Scheduled' }));
+    await waitFor(() => expect(within(panel()).getByText('2 posts')).toBeTruthy());
+    expect(screen.getByRole('button', { name: 'Status: 2 statuses' })).toBeTruthy();
+    expect(location()).toBe('/calendar?date=2030-03-05&status=draft%2Cscheduled');
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('checkbox', { name: 'Draft' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Status: All Statuses' })).toBeTruthy());
+
+    fireEvent.change(screen.getByLabelText('Platform'), { target: { value: 'instagram' } });
     await waitFor(() => expect(within(panel()).queryByRole('heading', { name: 'Idea b' })).toBeNull());
 
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
@@ -274,9 +290,9 @@ describe('acting on a post of the day', () => {
 describe('creating from the calendar', () => {
   async function openDialog(options: ContentServerOptions = {}, overrides: Record<string, Handler> = {}) {
     const view = await open(options, page, overrides);
-    fireEvent.click(screen.getByRole('button', { name: 'Create Event' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create Action' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Post' }));
-    const dialog = screen.getByRole('dialog', { name: 'Create New Event' });
+    const dialog = screen.getByRole('dialog', { name: 'Create New Action' });
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Instagram' })).toBeTruthy());
     return { ...view, dialog };
   }
@@ -289,12 +305,12 @@ describe('creating from the calendar', () => {
   it('offers only a post to someone who may not write campaigns', async () => {
     await open();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Create Event' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create Action' }));
 
     expect((screen.getByRole('menuitem', { name: 'Post' }) as HTMLButtonElement).disabled).toBe(false);
-    for (const name of [/Email Campaign/, /^Event/]) {
-      expect((screen.getByRole('menuitem', { name }) as HTMLButtonElement).disabled).toBe(true);
-    }
+    expect((screen.getByRole('menuitem', { name: 'Email Campaign' }) as HTMLButtonElement).disabled).toBe(true);
+    // Only what the calendar schedules is offered: no custom events.
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Post', 'Email Campaign']);
   });
 
   it('offers only the platforms the organization has', async () => {
@@ -311,7 +327,7 @@ describe('creating from the calendar', () => {
     fireEvent.change(within(dialog).getByLabelText('Product'), { target: { value: 'w2' } });
     fireEvent.change(within(dialog).getByLabelText('Time'), { target: { value: '10:30' } });
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Schedule Event' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Schedule Post' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(writes(fake.requests)).toEqual(['POST /v1/content/posts', expect.stringMatching(/^POST \/v1\/content\/posts\/new-\d+\/schedule$/)]);
@@ -322,7 +338,7 @@ describe('creating from the calendar', () => {
 
   it('lets a writer who may not publish save a draft, with no schedule button', async () => {
     const { fake, dialog } = await openDialog({ permissions: permissions.filter((key) => key !== PERMISSIONS.contentStudioPublish) });
-    expect(within(dialog).queryByRole('button', { name: 'Schedule Event' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Schedule Post' })).toBeNull();
     write(dialog);
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save Draft' }));
@@ -334,11 +350,11 @@ describe('creating from the calendar', () => {
   it('says what is missing before asking the server', async () => {
     const { fake, dialog } = await openDialog();
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Schedule Event' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Schedule Post' }));
     expect(within(dialog).getByRole('alert').textContent).toBe('Write some text first.');
 
     fireEvent.change(within(dialog).getByLabelText('Content'), { target: { value: 'Hello' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Schedule Event' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Schedule Post' }));
     expect(within(dialog).getByRole('alert').textContent).toBe('Choose at least one platform.');
     expect(writes(fake.requests)).toEqual([]);
   });
@@ -356,9 +372,9 @@ describe('creating from the calendar', () => {
     });
     write(dialog);
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Schedule Event' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Schedule Post' }));
     await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toContain('It is saved as a draft.'));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Schedule Event' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Schedule Post' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(fake.posts).toHaveLength(1);
@@ -369,7 +385,7 @@ describe('creating from the calendar', () => {
     await open({ permissions: [PERMISSIONS.dashboardView, PERMISSIONS.calendarView, PERMISSIONS.contentStudioView], posts: [draft('b', 5)] });
     await waitFor(() => expect(within(panel()).getByRole('link', { name: 'Open “Idea b”' })).toBeTruthy());
 
-    expect(screen.queryByRole('button', { name: 'Create Event' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Create Action' })).toBeNull();
     expect(within(panel()).queryByRole('button', { name: /Move|Duplicate|Delete/ })).toBeNull();
   });
 });
@@ -504,7 +520,7 @@ describe('email campaigns on the calendar', () => {
     const { asked } = await openWithCampaigns([mailing('m', 5), mailing('n', 5, 'draft', 'w2')], { posts: [scheduled('a', 5)] });
     await waitFor(() => expect(within(panel()).getByRole('heading', { name: 'Mailing m' })).toBeTruthy());
 
-    fireEvent.click(within(screen.getByRole('group', { name: 'Filters' })).getByRole('button', { name: 'Email' }));
+    fireEvent.change(screen.getByLabelText('Platform'), { target: { value: 'email' } });
     await waitFor(() => expect(within(panel()).queryByRole('heading', { name: 'Launch a' })).toBeNull());
     expect(within(panel()).getByText('2 campaigns')).toBeTruthy();
 
@@ -571,7 +587,7 @@ describe('email campaigns on the calendar', () => {
   it('opens the campaign editor for the chosen day, and fills in that day and time', async () => {
     await openWithCampaigns([], { emailEnabled: true });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Create Event' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create Action' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Email Campaign' }));
 
     await waitFor(() => expect(location()).toBe('/campaigns/new?date=2030-03-05&time=09%3A00'));
@@ -583,7 +599,7 @@ describe('email campaigns on the calendar', () => {
 
     expect(chip('Mailing m').getAttribute('draggable')).toBe('false');
     expect(within(panel()).queryByRole('button', { name: /^(Move|Duplicate)/ })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Create Event' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create Action' }));
     expect((screen.getByRole('menuitem', { name: 'Email Campaign' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -602,6 +618,107 @@ describe('email campaigns on the calendar', () => {
 
     expect(asked).toEqual([]);
     expect(screen.queryByText('Mailing m')).toBeNull();
-    expect(within(screen.getByRole('group', { name: 'Filters' })).queryByRole('button', { name: 'Email' })).toBeNull();
+    expect(within(screen.getByLabelText('Platform')).queryByRole('option', { name: 'Email' })).toBeNull();
+  });
+});
+
+describe('the right button', () => {
+  const rightClick = (element: Element) => fireEvent.contextMenu(element);
+  const menu = () => screen.getByRole('menu');
+  const choices = () => within(menu()).getAllByRole('menuitem').map((item) => item.textContent);
+
+  it('on a day selects it and offers what can be created there', async () => {
+    await open();
+
+    rightClick(cell('2030-03-11'));
+
+    expect(screen.getByRole('menu', { name: 'Create Action' })).toBeTruthy();
+    expect(choices()).toEqual(['Post']);
+    await waitFor(() => expect(location()).toBe('/calendar?date=2030-03-11'));
+    expect(document.activeElement?.textContent).toBe('Post');
+
+    fireEvent.click(within(menu()).getByRole('menuitem', { name: 'Post' }));
+    const dialog = screen.getByRole('dialog', { name: 'Create New Action' });
+    expect((within(dialog).getByLabelText('Date') as HTMLInputElement).value).toBe('2030-03-11');
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('closes with Escape or a press outside, without choosing', async () => {
+    await open();
+
+    rightClick(cell('2030-03-11'));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    rightClick(cell('2030-03-11'));
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('keeps the hour in the day view', async () => {
+    await open({}, '/calendar?view=day&date=2030-03-05');
+
+    rightClick(document.querySelector('[data-hour="16"]')!);
+    fireEvent.click(within(menu()).getByRole('menuitem', { name: 'Post' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Create New Action' });
+    expect((within(dialog).getByLabelText('Time') as HTMLInputElement).value).toBe('16:00');
+  });
+
+  it('offers nothing to create on a day that is over', async () => {
+    await open({}, '/calendar?date=2020-01-06');
+
+    rightClick(cell('2020-01-08'));
+
+    expect((within(menu()).getByRole('menuitem', { name: 'Post' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(menu()).getByText('This day is over.')).toBeTruthy();
+  });
+
+  it('on an entry offers its details, a copy and cancelling, not the day menu', async () => {
+    const { fake } = await open({ posts: [scheduled('a', 5)] });
+    await waitFor(() => expect(chip('Launch a')).toBeTruthy());
+
+    rightClick(chip('Launch a'));
+
+    expect(screen.getAllByRole('menu')).toHaveLength(1);
+    expect(screen.getByRole('menu', { name: 'Actions for Launch a' })).toBeTruthy();
+    expect(choices()).toEqual(['Details', 'Duplicate', 'Cancel schedule']);
+
+    fireEvent.click(within(menu()).getByRole('menuitem', { name: 'Cancel schedule' }));
+    await waitFor(() => expect(fake.posts[0]?.status).toBe('draft'));
+  });
+
+  it('deletes a draft after asking', async () => {
+    const { fake } = await open({ posts: [draft('b', 5)] });
+    await waitFor(() => expect(chip('Idea b')).toBeTruthy());
+
+    rightClick(chip('Idea b'));
+    expect(choices()).toEqual(['Details', 'Duplicate', 'Delete']);
+    fireEvent.click(within(menu()).getByRole('menuitem', { name: 'Delete' }));
+    expect(writes(fake.requests)).toEqual([]);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(fake.posts).toHaveLength(0));
+  });
+
+  it('opens the page of the entry from Details', async () => {
+    await open({ posts: [scheduled('a', 5)] });
+    await waitFor(() => expect(chip('Launch a')).toBeTruthy());
+
+    rightClick(chip('Launch a'));
+    fireEvent.click(within(menu()).getByRole('menuitem', { name: 'Details' }));
+
+    await waitFor(() => expect(location()).toBe('/content-studio/a'));
+  });
+
+  it('gives someone who may only look the details, and leaves days to the browser', async () => {
+    await open({ permissions: [PERMISSIONS.dashboardView, PERMISSIONS.calendarView, PERMISSIONS.contentStudioView], posts: [draft('b', 5)] });
+    await waitFor(() => expect(chip('Idea b')).toBeTruthy());
+
+    expect(rightClick(cell('2030-03-11'))).toBe(true);
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    expect(rightClick(chip('Idea b'))).toBe(false);
+    expect(choices()).toEqual(['Details']);
   });
 });

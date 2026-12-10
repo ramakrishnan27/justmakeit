@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import type { EmailTemplate } from '@/api/emailTemplates';
+import type { Layout } from '@/features/admin/designStudio/sdk';
 import { ErrorNotice, Loading } from '@/components/ui/Notice';
 import { useWorkspaces } from '@/features/workspaces/useWorkspaces';
 import { draftFromEmailTemplate, newEmailDraft } from '@/lib/emailTemplates';
@@ -11,7 +12,7 @@ import { useMember } from '@/session/SessionContext';
 import { EmailTemplateEditor } from './EmailTemplateEditor';
 import { useEmailTemplatesApi, type HandOver } from './hooks';
 
-type Loaded = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; template: EmailTemplate | null; emailEnabled: boolean; version: number };
+type Loaded = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; template: EmailTemplate | null; layout: Layout | null; emailEnabled: boolean; version: number };
 
 /**
  * What the editor needs before it can draw: the template (when editing, unless the page was handed it after saving or copying),
@@ -35,11 +36,13 @@ export default function EmailTemplateEditorPage({ mode }: { mode: 'new' | 'edit'
     let active = true;
     setState({ status: 'loading' });
     const template = mode === 'new' ? Promise.resolve(null) : attempt === 0 && seeded ? Promise.resolve(seeded) : email.get(id ?? '');
-    Promise.all([template, email.list({ pageSize: 1 })]).then(
-      ([found, list]) => {
+    // The canvas a drawn template was made on (null for one written as text, and for a new one).
+    const layout: Promise<Layout | null> = mode === 'new' ? Promise.resolve(null) : email.getLayout(id ?? '').then((answer) => answer.layout);
+    Promise.all([template, layout, email.list({ pageSize: 1 })]).then(
+      ([found, drawn, list]) => {
         if (active) {
           reads.current += 1;
-          setState({ status: 'ready', template: found, emailEnabled: list.emailEnabled, version: reads.current });
+          setState({ status: 'ready', template: found, layout: drawn, emailEnabled: list.emailEnabled, version: reads.current });
         }
       },
       (error: unknown) => active && setState({ status: 'error', error }),
@@ -66,8 +69,12 @@ export default function EmailTemplateEditorPage({ mode }: { mode: 'new' | 'edit'
     if (state.template) {
       return draftFromEmailTemplate(state.template);
     }
-    return mode === 'new' && firstWorkspace ? newEmailDraft(firstWorkspace) : null;
-  }, [state, mode, firstWorkspace]);
+    if (mode !== 'new') {
+      return null;
+    }
+    // What the person chose in the gallery (a design, or one of their templates), else an empty email.
+    return handed?.draft ?? (firstWorkspace ? newEmailDraft(firstWorkspace) : null);
+  }, [state, mode, firstWorkspace, handed]);
 
   if (state.status === 'error') {
     return (
@@ -98,6 +105,7 @@ export default function EmailTemplateEditorPage({ mode }: { mode: 'new' | 'edit'
     <EmailTemplateEditor
       key={`${state.template?.id ?? 'new'}:${state.version}`}
       template={state.template}
+      layout={state.layout}
       initialDraft={initialDraft}
       emailEnabled={state.emailEnabled}
       workspaces={workspaces}

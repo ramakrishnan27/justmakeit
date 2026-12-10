@@ -1,21 +1,15 @@
 import { useCallback, useRef, useState } from 'react';
 import { CONTENT_TYPES, type PlatformRule, type SocialPlatform } from '@/api/content';
-import { Icon } from '@/components/icons/Icon';
 import type { Workspace } from '@/api/types';
 import { UiIcon } from '@/components/icons/UiIcon';
-import { Badge } from '@/components/ui/Badge';
-import { PlatformIcon } from '@/features/content/icons';
 import { platformName } from '@/lib/content';
 import { useDismiss } from '@/lib/uiHooks';
 import { EVENT_KINDS, EventKindIcon } from './CreateEventDialog';
-import { STATUS_CHIPS, isNarrowed, toggled, type CalendarFilters, type CalendarPlatform } from './calendarFilters';
+import { STATUS_CHIPS, isNarrowed, toggled, type CalendarFilters, type CalendarPlatform, type StatusChip } from './calendarFilters';
 import { EMAIL_CAMPAIGN } from './calendarItems';
 import { addMonths, isDayKey, monthLabel } from './dates';
 
-/** How many platforms get a chip of their own; the rest are chosen from the list beside them. */
-const QUICK_PLATFORMS = 3;
-
-/** "Create Event": the kinds of entry. A post or an email campaign can be made, by whoever may write them. */
+/** "Create Action": what can be scheduled from the calendar. A post or an email campaign, by whoever may write them. */
 export function CreateEventMenu({ onCreatePost, onCreateCampaign }: { onCreatePost?: () => void; onCreateCampaign?: () => void }) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLDivElement>(null);
@@ -34,13 +28,13 @@ export function CreateEventMenu({ onCreatePost, onCreateCampaign }: { onCreatePo
         onClick={() => setOpen((value) => !value)}
       >
         <UiIcon name="plus" />
-        Create Event
+        Create Action
         <UiIcon name="chevron" />
       </button>
       {open ? (
-        <ul className="menu-popover menu-popover-end" role="menu" aria-label="Kind of event">
+        <ul className="menu-popover menu-popover-end" role="menu" aria-label="Kind of action">
           {EVENT_KINDS.map((kind) => {
-            const make = kind.value === 'post' ? onCreatePost : kind.value === 'campaign' ? onCreateCampaign : undefined;
+            const make = kind.value === 'post' ? onCreatePost : onCreateCampaign;
             return (
               <li key={kind.value} role="none">
                 <button
@@ -57,7 +51,6 @@ export function CreateEventMenu({ onCreatePost, onCreateCampaign }: { onCreatePo
                 >
                   <EventKindIcon kind={kind.value} />
                   {kind.label}
-                  {kind.built ? null : <Badge tone="trial">Soon</Badge>}
                 </button>
               </li>
             );
@@ -135,6 +128,48 @@ export function MonthPicker({ title, date, onDate }: { title: string; date: stri
   );
 }
 
+/**
+ * The statuses, any number of them at once: a button that says what is chosen and opens a list of tick boxes. Nothing ticked means
+ * every status. The list stays open while ticking; Escape or a press outside closes it.
+ */
+function StatusFilter({ chosen, onChange }: { chosen: readonly StatusChip[]; onChange: (statuses: StatusChip[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(open, close, anchor, button);
+
+  const first = STATUS_CHIPS.find((status) => status.value === chosen[0]);
+  const summary = chosen.length === 0 ? 'All Statuses' : chosen.length === 1 ? (first?.label ?? '') : `${chosen.length} statuses`;
+
+  return (
+    <div className="menu-anchor cal-status" ref={anchor}>
+      <button
+        type="button"
+        className="cal-select cal-status-button"
+        ref={button}
+        aria-label={`Status: ${summary}`}
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {summary}
+        <UiIcon name="chevron" />
+      </button>
+      {open ? (
+        <div className="menu-popover cal-status-list" role="group" aria-label="Status">
+          {STATUS_CHIPS.map((status) => (
+            <label key={status.value} className="menu-item">
+              <input type="checkbox" checked={chosen.includes(status.value)} onChange={() => onChange(toggled(chosen, status.value))} />
+              <span className="cal-dot" data-status={status.value} aria-hidden="true" />
+              {status.label}
+            </label>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /** Product or client, platforms, kind of content and status, and a date to jump to. */
 export function CalendarFilterBar({
   filters,
@@ -199,34 +234,6 @@ export function CalendarFilterBar({
         {email ? <option value="email">Email</option> : null}
       </select>
 
-      {offered.slice(0, QUICK_PLATFORMS).map((platform) => (
-        <button
-          key={platform}
-          type="button"
-          className="cal-pill"
-          data-tone={platform}
-          aria-pressed={chosen.includes(platform)}
-          onClick={() => onChange({ platforms: toggled(chosen, platform) })}
-        >
-          <PlatformIcon platform={platform} decorative />
-          {platformName(platform)}
-        </button>
-      ))}
-      {email ? (
-        <button
-          type="button"
-          className="cal-pill"
-          data-tone="email"
-          aria-pressed={chosen.includes('email')}
-          onClick={() => onChange({ platforms: toggled(chosen, 'email') })}
-        >
-          <Icon name="mail" />
-          Email
-        </button>
-      ) : null}
-
-      <span className="cal-divider" aria-hidden="true" />
-
       <select
         className="cal-select"
         aria-label="Type"
@@ -242,18 +249,7 @@ export function CalendarFilterBar({
         {campaigns || filters.type === EMAIL_CAMPAIGN ? <option value={EMAIL_CAMPAIGN}>Email Campaign</option> : null}
       </select>
 
-      {STATUS_CHIPS.map((status) => (
-        <button
-          key={status.value}
-          type="button"
-          className="cal-pill"
-          aria-pressed={filters.statuses.includes(status.value)}
-          onClick={() => onChange({ statuses: toggled(filters.statuses, status.value) })}
-        >
-          <span className="cal-dot" data-status={status.value} aria-hidden="true" />
-          {status.label}
-        </button>
-      ))}
+      <StatusFilter chosen={filters.statuses} onChange={(statuses) => onChange({ statuses })} />
 
       {isNarrowed(filters) ? (
         <button type="button" className="button button-quiet" onClick={onReset}>

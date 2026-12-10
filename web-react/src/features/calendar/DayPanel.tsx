@@ -7,6 +7,7 @@ import { platformName, statusTone } from '@/lib/content';
 import { countLabel } from '@/lib/format';
 import {
   actionsOf,
+  cancelLabel,
   entriesLabel,
   entryStatusLabel,
   isCampaign,
@@ -170,7 +171,7 @@ function PanelItem({
           </Link>
           {move ? button('move', moveLabel, 'clock') : null}
           {actions.includes('duplicate') ? button('duplicate', 'Duplicate', 'copy') : null}
-          {actions.includes('unschedule') ? button('unschedule', 'Unschedule', 'undo') : null}
+          {actions.includes('unschedule') ? button('unschedule', cancelLabel(item), 'undo') : null}
           {actions.includes('delete') ? button('delete', 'Delete', 'trash') : null}
         </div>
       </div>

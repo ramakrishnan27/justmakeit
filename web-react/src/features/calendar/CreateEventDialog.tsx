@@ -5,7 +5,6 @@ import { useCan } from '@/access/hooks';
 import { PERMISSIONS } from '@/access/permissions';
 import { Icon } from '@/components/icons/Icon';
 import { UiIcon } from '@/components/icons/UiIcon';
-import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { ErrorNotice, Loading } from '@/components/ui/Notice';
 import { MediaPickerDialog } from '@/features/content/editor/MediaPickerDialog';
@@ -27,44 +26,28 @@ import { countedLength, docFromText, emptyDoc, plainText } from '@/features/cont
 import { MediaThumb } from '@/features/media/MediaThumb';
 import { platformName } from '@/lib/content';
 import { messageForContentError, messageForContentLoadError } from '@/lib/messages';
-import { dayKey, shortDayLabel } from './dates';
+import { dayKey, shortDayLabel, startTime } from './dates';
 
-/** The kinds of entry. A post and an email campaign exist; a custom event is shown, switched off. */
+/** What the calendar schedules. SMS campaigns join this list when they exist. */
 export const EVENT_KINDS = [
-  { value: 'post', label: 'Post', built: true },
-  { value: 'campaign', label: 'Email Campaign', built: true },
-  { value: 'event', label: 'Event', built: false },
+  { value: 'post', label: 'Post' },
+  { value: 'campaign', label: 'Email Campaign' },
 ] as const;
 
 export function EventKindIcon({ kind }: { kind: (typeof EVENT_KINDS)[number]['value'] }) {
-  if (kind === 'campaign') {
-    return <Icon name="mail" />;
-  }
-  if (kind === 'event') {
-    return <Icon name="calendar" />;
-  }
-  return <UiIcon name="play" />;
-}
-
-const pad = (value: number) => String(value).padStart(2, '0');
-
-/** 09:00 on the chosen day, or the next full hour when that has passed today. */
-function defaultTime(day: string, now: Date): string {
-  if (day !== dayKey(now) || now.getHours() < 9) {
-    return '09:00';
-  }
-  return `${pad(Math.min(23, now.getHours() + 1))}:${now.getHours() >= 23 ? '59' : '00'}`;
+  return kind === 'campaign' ? <Icon name="mail" /> : <UiIcon name="play" />;
 }
 
 type Doing = 'draft' | 'schedule' | 'open';
 
 /**
- * "Create New Event": a post written, dated and, for someone who may publish, scheduled without leaving the calendar. It saves
+ * "Create New Action": a post written, dated and, for someone who may publish, scheduled without leaving the calendar. It saves
  * through the same endpoints as the editor, so the server's rules are the same. What it does not offer (formatting, hashtags,
  * per-platform text) is in the full editor, which "Save and open the full editor" goes to.
  */
 export function CreateEventDialog({
   day,
+  hour,
   workspaces,
   workspaceWord,
   chooseWorkspace,
@@ -77,6 +60,8 @@ export function CreateEventDialog({
 }: {
   /** The day the dialog starts on. A day that is over starts as today. */
   day: string;
+  /** The hour asked for, when it was opened on one. */
+  hour?: number;
   workspaces: readonly Workspace[];
   /** "Product", "Client" or "Workspace". */
   workspaceWord: string;
@@ -100,7 +85,7 @@ export function CreateEventDialog({
   const [start] = useState(() => {
     const now = new Date();
     const first = day < dayKey(now) ? dayKey(now) : day;
-    return { day: first, time: defaultTime(first, now), today: dayKey(now) };
+    return { day: first, time: startTime(first, now, first === day ? hour : undefined), today: dayKey(now) };
   });
   const [workspaceId, setWorkspaceId] = useState(initialWorkspaceId);
   const [platforms, setPlatforms] = useState<readonly SocialPlatform[]>([]);
@@ -213,7 +198,7 @@ export function CreateEventDialog({
     <Modal titleId={titleId} onClose={close} closeDisabled={busy} dismissible={false} wide>
       <h2 id={titleId} className="cal-dialog-title">
         <Icon name="calendar" />
-        Create New Event
+        Create New Action
       </h2>
 
       {meta.status === 'loading' ? <Loading text="Loading…" /> : null}
@@ -221,7 +206,7 @@ export function CreateEventDialog({
 
       <div className="cal-create">
         <fieldset className="cal-kinds">
-          <legend>Event Type</legend>
+          <legend>Action Type</legend>
           {EVENT_KINDS.map((kind) => {
             const go = kind.value === 'campaign' && untouched ? onCreateCampaign : undefined;
             return (
@@ -235,7 +220,6 @@ export function CreateEventDialog({
               >
                 <EventKindIcon kind={kind.value} />
                 <span>{kind.label}</span>
-                {kind.built ? null : <Badge tone="trial">Soon</Badge>}
               </button>
             );
           })}
@@ -374,7 +358,7 @@ export function CreateEventDialog({
         </button>
         {canPublish ? (
           <button type="button" className="button button-primary" disabled={busy} onClick={() => void save('schedule')}>
-            {doing === 'schedule' ? 'Scheduling…' : 'Schedule Event'}
+            {doing === 'schedule' ? 'Scheduling…' : 'Schedule Post'}
           </button>
         ) : null}
       </div>

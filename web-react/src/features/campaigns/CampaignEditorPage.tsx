@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import type { Campaign } from '@/api/campaigns';
+import type { Layout } from '@/features/admin/designStudio/sdk';
 import { ErrorNotice, Loading } from '@/components/ui/Notice';
 import { useWorkspaces } from '@/features/workspaces/useWorkspaces';
 import { draftFromCampaign, newCampaignDraft } from '@/lib/campaigns';
@@ -14,7 +15,7 @@ import { useCampaignsApi, type CampaignHandOver } from './hooks';
 type Loaded =
   | { status: 'loading' }
   | { status: 'error'; error: unknown }
-  | { status: 'ready'; campaign: Campaign | null; emailEnabled: boolean; version: number };
+  | { status: 'ready'; campaign: Campaign | null; layout: Layout | null; emailEnabled: boolean; version: number };
 
 /**
  * What the editor needs before it can draw: the campaign (when editing, unless the page was handed it after saving or copying),
@@ -38,11 +39,13 @@ export default function CampaignEditorPage({ mode }: { mode: 'new' | 'edit' }) {
     let active = true;
     setState({ status: 'loading' });
     const campaign = mode === 'new' ? Promise.resolve(null) : attempt === 0 && seeded ? Promise.resolve(seeded) : api.get(id ?? '');
-    Promise.all([campaign, api.list({ pageSize: 1 })]).then(
-      ([found, list]) => {
+    // The canvas a drawn campaign was made on (null for one written as text, and for a new one).
+    const layout: Promise<Layout | null> = mode === 'new' ? Promise.resolve(null) : api.getLayout(id ?? '').then((answer) => answer.layout);
+    Promise.all([campaign, layout, api.list({ pageSize: 1 })]).then(
+      ([found, drawn, list]) => {
         if (active) {
           reads.current += 1;
-          setState({ status: 'ready', campaign: found, emailEnabled: list.emailEnabled, version: reads.current });
+          setState({ status: 'ready', campaign: found, layout: drawn, emailEnabled: list.emailEnabled, version: reads.current });
         }
       },
       (error: unknown) => active && setState({ status: 'error', error }),
@@ -108,6 +111,7 @@ export default function CampaignEditorPage({ mode }: { mode: 'new' | 'edit' }) {
     <CampaignEditor
       key={`${state.campaign?.id ?? 'new'}:${state.version}`}
       campaign={state.campaign}
+      layout={state.layout}
       initialDraft={initialDraft}
       emailEnabled={state.emailEnabled}
       workspaces={workspaces}

@@ -1,7 +1,9 @@
 // A fake of /v1/campaigns and /v1/contacts for the page tests: it answers the way the real one does for what the pages ask. It sits
 // on the fake email server, which gives the member session, the workspaces and the saved email templates.
 
-import type { Campaign, Contact } from '@/api/campaigns';
+import type { Campaign, CampaignLog } from '@/api/campaigns';
+import type { Contact } from '@/api/contacts';
+import type { Layout } from '@/features/admin/designStudio/sdk';
 import { PERMISSIONS } from '@/access/permissions';
 import { docFromText } from '@/features/content/richText/doc';
 import { emailServer, type EmailServerOptions } from './emailTemplates';
@@ -33,7 +35,6 @@ export function contact(id: string, overrides: Partial<Contact> = {}): Contact {
   return {
     id,
     workspaceId: 'w1',
-    uid: `U-${id}`,
     name: `Person ${id}`,
     email: `${id}@example.com`,
     mobile: '9876543210',
@@ -58,10 +59,59 @@ export const campaignPermissions = [
   PERMISSIONS.emailTemplatesView,
 ];
 
-export function campaignServer(options: EmailServerOptions & { campaigns?: Campaign[]; contacts?: Contact[] } = {}) {
-  const { campaigns = [], contacts = [], emailEnabled = true, permissions = campaignPermissions, ...rest } = options;
+/** A report: one recipient who opened twice and clicked, and one the mail server refused. */
+export function campaignLog(campaignId: string, overrides: Partial<CampaignLog> = {}): CampaignLog {
+  const none = {
+    opens: 0,
+    firstOpenedAt: null,
+    lastOpenedAt: null,
+    clicks: 0,
+    firstClickedAt: null,
+    lastClickedAt: null,
+    unsubscribedAt: null,
+  };
+  return {
+    campaignId,
+    name: `Campaign ${campaignId}`,
+    subject: 'Hello',
+    status: 'sent',
+    scheduledAt: '2026-11-30T09:00:00Z',
+    send: { sent: 1, failed: 1, waiting: 0, tracked: 1, opened: 1, clicked: 1, problem: null, detail: null },
+    trackingAvailable: true,
+    summary: { recipients: 2, sent: 1, failed: 1, waiting: 0, skipped: 0, tracked: 1, opened: 1, clicked: 1, unsubscribed: 0 },
+    links: [{ url: 'https://shop.example.com/offer', clicks: 3, recipients: 1 }],
+    items: [
+      {
+        ...none,
+        id: 'd1',
+        email: 'asha@example.com',
+        name: 'Asha',
+        status: 'sent',
+        error: null,
+        sentAt: '2026-11-30T09:00:05Z',
+        tracked: true,
+        opens: 2,
+        firstOpenedAt: '2026-11-30T10:00:00Z',
+        lastOpenedAt: '2026-11-30T11:00:00Z',
+        clicks: 3,
+        firstClickedAt: '2026-11-30T10:01:00Z',
+        lastClickedAt: '2026-11-30T10:05:00Z',
+      },
+      { ...none, id: 'd2', email: 'ben@example.com', name: 'Ben', status: 'failed', error: '550 no such mailbox', sentAt: null, tracked: false },
+    ],
+    page: 1,
+    pageSize: 25,
+    totalCount: 2,
+    totalPages: 1,
+    ...overrides,
+  };
+}
+
+export function campaignServer(options: EmailServerOptions & { campaigns?: Campaign[]; contacts?: Contact[]; campaignLayouts?: Record<string, Layout> } = {}) {
+  const { campaigns = [], contacts = [], campaignLayouts = {}, emailEnabled = true, permissions = campaignPermissions, ...rest } = options;
   const email = emailServer({ ...rest, emailEnabled, permissions });
   const stored = [...campaigns];
+  const layouts: Record<string, Layout> = { ...campaignLayouts };
   const requests: string[] = [];
   const bodies: Array<{ route: string; body: Record<string, unknown> }> = [];
   let version = 0;
@@ -83,6 +133,21 @@ export function campaignServer(options: EmailServerOptions & { campaigns?: Campa
   const page = (items: unknown[]) => ({ items, page: 1, pageSize: 25, totalCount: items.length, totalPages: items.length > 0 ? 1 : 0 });
 
   const dynamic: Array<[RegExp, (call: RecordedCall) => Response]> = [
+    [
+      /^GET \/v1\/campaigns\/[^/?]+\/layout$/,
+      (call) => (find(call) ? jsonResponse(200, { layout: layouts[find(call)!.id] ?? null }) : missing()),
+    ],
+    [
+      /^PUT \/v1\/campaigns\/[^/?]+\/layout$/,
+      (call) => {
+        const found = find(call);
+        if (!found) {
+          return missing();
+        }
+        layouts[found.id] = (JSON.parse(String(call.init.body)) as { layout: Layout }).layout;
+        return new Response(null, { status: 204 });
+      },
+    ],
     [
       /^GET \/v1\/campaigns(\?.*)?$/,
       () =>
@@ -111,6 +176,13 @@ export function campaignServer(options: EmailServerOptions & { campaigns?: Campa
       },
     ],
     [
+      /^GET \/v1\/campaigns\/[^/?]+\/log(\?.*)?$/,
+      (call) => {
+        const found = find(call);
+        return found ? jsonResponse(200, campaignLog(found.id)) : missing();
+      },
+    ],
+    [
       /^GET \/v1\/campaigns\/[^/?]+$/,
       (call) => {
         const found = find(call);
@@ -131,6 +203,22 @@ export function campaignServer(options: EmailServerOptions & { campaigns?: Campa
       (call) => {
         const body = JSON.parse(String(call.init.body)) as { scheduledAt: string };
         return jsonResponse(200, touch(find(call)!, { status: 'scheduled', scheduledAt: body.scheduledAt }));
+      },
+    ],
+    [
+      /^PUT \/v1\/campaigns\/[^/?]+$/,
+      (call) => {
+        const found = find(call);
+        if (!found) {
+          return missing();
+        }
+        // As the server does: a sent or sending one is refused, and a scheduled or failed one keeps its status and its time.
+        if (found.status === 'sent' || found.status === 'sending') {
+          return jsonResponse(409, { code: 'campaign_not_editable' });
+        }
+        const { scheduledAt, status, ...content } = JSON.parse(String(call.init.body)) as Partial<Campaign>;
+        void status;
+        return jsonResponse(200, touch(found, { ...content, bodyText: 'Hello', ...(found.status === 'draft' ? { scheduledAt } : {}) }));
       },
     ],
     [/^POST \/v1\/campaigns\/[^/?]+\/unschedule$/, (call) => jsonResponse(200, touch(find(call)!, { status: 'draft' }))],
@@ -154,7 +242,7 @@ export function campaignServer(options: EmailServerOptions & { campaigns?: Campa
       /^POST \/v1\/contacts$/,
       (call) => {
         const body = JSON.parse(String(call.init.body)) as Partial<Contact>;
-        if (people.some((c) => c.uid === body.uid)) {
+        if (body.email && people.some((c) => c.email === body.email)) {
           return jsonResponse(409, { code: 'contact_exists' });
         }
         const created = contact('added', body);
@@ -193,5 +281,5 @@ export function campaignServer(options: EmailServerOptions & { campaigns?: Campa
     },
   });
 
-  return { routes, requests, bodies, stored };
+  return { routes, requests, bodies, stored, layouts, uploads: email.uploads };
 }

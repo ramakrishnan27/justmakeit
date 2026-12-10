@@ -3,6 +3,7 @@
 
 import type { ApiClient } from '@/api/client';
 import { queryString, type RichDoc } from '@/api/content';
+import type { Layout } from '@/features/admin/designStudio/sdk';
 
 export interface EmailTemplate {
   id: string;
@@ -64,8 +65,16 @@ export function emailTemplatesApi(api: ApiClient) {
     create: (body: SaveEmailTemplateBody) => api.request<EmailTemplate>(base, { method: 'POST', body }),
     update: (id: string, body: SaveEmailTemplateBody) => api.request<EmailTemplate>(`${base}/${id}`, { method: 'PUT', body }),
     duplicate: (id: string) => api.request<EmailTemplate>(`${base}/${id}/duplicate`, { method: 'POST' }),
+    getLayout: (id: string) => api.request<EmailLayoutAnswer>(`${base}/${encodeURIComponent(id)}/layout`),
+    saveLayout: (id: string, layout: Layout) =>
+      api.request<null>(`${base}/${encodeURIComponent(id)}/layout`, { method: 'PUT', body: { layout } }),
     remove: (id: string) => api.request<null>(`${base}/${id}`, { method: 'DELETE' }),
   };
 }
 
 export type EmailTemplatesApi = ReturnType<typeof emailTemplatesApi>;
+
+/** The canvas of an email drawn with the canvas editor, or null for one written as text. */
+export interface EmailLayoutAnswer {
+  layout: Layout | null;
+}

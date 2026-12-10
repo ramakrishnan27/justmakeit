@@ -1,5 +1,6 @@
-import { useState, type DragEvent, type ReactNode } from 'react';
+import { useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import { entriesLabel, type CalendarEntry } from './calendarItems';
+import type { Contexts } from './ContextMenu';
 import { WEEKDAYS, dayStart, longDayLabel, monthGrid, sameMonth, shortDayLabel, weekDays } from './dates';
 import { EventChip, type Dragging } from './EventChip';
 
@@ -10,6 +11,8 @@ export interface ViewProps {
   days: Map<string, CalendarEntry[]>;
   onSelect: (day: string) => void;
   dragging: Dragging;
+  /** The menus of the right button. */
+  context: Contexts;
   /** A post is being dragged: places light up as it passes over them. */
   active: boolean;
   /** Where the dragged post was let go: a day, and in the day view an hour. */
@@ -53,7 +56,14 @@ const classes = (...names: Array<string | false>) => names.filter(Boolean).join(
 const dayName = (key: string, items: readonly CalendarEntry[]) =>
   `${longDayLabel(key)}, ${items.length === 0 ? 'nothing planned' : entriesLabel(items)}`;
 
-export function MonthView({ date, today, days, onSelect, dragging, active, onDrop }: ViewProps) {
+/** The right button on a day or an hour: its menu, unless there is nothing to offer. */
+const onDayContext = (context: Contexts, day: string, hour?: number) => (event: MouseEvent) => {
+  if (context.openDay(day, hour)) {
+    event.preventDefault();
+  }
+};
+
+export function MonthView({ date, today, days, onSelect, dragging, context, active, onDrop }: ViewProps) {
   const target = useDropTarget(active);
 
   return (
@@ -79,17 +89,17 @@ export function MonthView({ date, today, days, onSelect, dragging, active, onDro
                 target.over === key && 'is-over',
               )}
               onClick={() => onSelect(key)}
+              onContextMenu={onDayContext(context, key)}
               {...target.handlers(key, () => onDrop(key))}
             >
+              {context.dayMenu(key)}
               <button type="button" className="cal-date" aria-pressed={key === date} aria-label={dayName(key, items)}>
                 {dayStart(key).getDate()}
               </button>
               {items.length > 0 ? (
                 <ul className="cal-chips">
                   {items.slice(0, IN_A_CELL).map((item) => (
-                    <li key={item.id}>
-                      <EventChip item={item} dragging={dragging} />
-                    </li>
+                    <ChipRow key={item.id} item={item} dragging={dragging} context={context} />
                   ))}
                 </ul>
               ) : null}
@@ -106,7 +116,7 @@ export function MonthView({ date, today, days, onSelect, dragging, active, onDro
   );
 }
 
-export function WeekView({ date, today, days, onSelect, dragging, active, onDrop }: ViewProps) {
+export function WeekView({ date, today, days, onSelect, dragging, context, active, onDrop }: ViewProps) {
   const target = useDropTarget(active);
 
   return (
@@ -119,12 +129,14 @@ export function WeekView({ date, today, days, onSelect, dragging, active, onDrop
             data-day={key}
             className={classes('cal-column', key === date && 'is-selected', key === today && 'is-today', target.over === key && 'is-over')}
             onClick={() => onSelect(key)}
+            onContextMenu={onDayContext(context, key)}
             {...target.handlers(key, () => onDrop(key))}
           >
+            {context.dayMenu(key)}
             <button type="button" className="cal-column-head" aria-pressed={key === date} aria-label={dayName(key, items)}>
               {shortDayLabel(key)}
             </button>
-            <Chips items={items} dragging={dragging} empty={<span className="cal-empty muted">–</span>} />
+            <Chips items={items} dragging={dragging} context={context} empty={<span className="cal-empty muted">–</span>} />
           </li>
         );
       })}
@@ -135,7 +147,7 @@ export function WeekView({ date, today, days, onSelect, dragging, active, onDrop
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 const hourFormat = new Intl.DateTimeFormat('en', { hour: 'numeric' });
 
-export function DayView({ date, days, dragging, active, onDrop }: ViewProps) {
+export function DayView({ date, days, dragging, context, active, onDrop }: ViewProps) {
   const target = useDropTarget(active);
   const items = days.get(date) ?? [];
 
@@ -145,9 +157,16 @@ export function DayView({ date, days, dragging, active, onDrop }: ViewProps) {
         const here = items.filter((item) => new Date(item.at).getHours() === hour);
         const key = String(hour);
         return (
-          <li key={hour} data-hour={hour} className={classes('cal-hour', target.over === key && 'is-over')} {...target.handlers(key, () => onDrop(date, hour))}>
+          <li
+            key={hour}
+            data-hour={hour}
+            className={classes('cal-hour', target.over === key && 'is-over')}
+            onContextMenu={onDayContext(context, date, hour)}
+            {...target.handlers(key, () => onDrop(date, hour))}
+          >
+            {context.dayMenu(date, hour)}
             <span className="cal-hour-label">{hourFormat.format(new Date(2000, 0, 1, hour))}</span>
-            <Chips items={here} dragging={dragging} />
+            <Chips items={here} dragging={dragging} context={context} />
           </li>
         );
       })}
@@ -155,16 +174,41 @@ export function DayView({ date, days, dragging, active, onDrop }: ViewProps) {
   );
 }
 
-function Chips({ items, dragging, empty = null }: { items: readonly CalendarEntry[]; dragging: Dragging; empty?: ReactNode }) {
+/** One entry in its day, with its own menu: the right button on it does not reach the day. */
+function ChipRow({ item, dragging, context }: { item: CalendarEntry; dragging: Dragging; context: Contexts }) {
+  return (
+    <li
+      onContextMenu={(event) => {
+        event.stopPropagation();
+        if (context.openItem(item)) {
+          event.preventDefault();
+        }
+      }}
+    >
+      <EventChip item={item} dragging={dragging} />
+      {context.itemMenu(item)}
+    </li>
+  );
+}
+
+function Chips({
+  items,
+  dragging,
+  context,
+  empty = null,
+}: {
+  items: readonly CalendarEntry[];
+  dragging: Dragging;
+  context: Contexts;
+  empty?: ReactNode;
+}) {
   if (items.length === 0) {
     return empty;
   }
   return (
     <ul className="cal-chips">
       {items.map((item) => (
-        <li key={item.id}>
-          <EventChip item={item} dragging={dragging} />
-        </li>
+        <ChipRow key={item.id} item={item} dragging={dragging} context={context} />
       ))}
     </ul>
   );

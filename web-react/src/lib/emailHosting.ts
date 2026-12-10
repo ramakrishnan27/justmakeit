@@ -11,6 +11,99 @@ export const securityOptions: ReadonlyArray<{ value: SmtpSecurity; label: string
   { value: 'ssltls', label: 'SSL/TLS', port: 465 },
 ];
 
+export type ProviderKey = 'hostinger' | 'cpanel' | 'google' | 'microsoft' | 'custom';
+
+/**
+ * A provider the customer's own mailbox can be with. Choosing one only fills in what is usual for it (server, port, encryption) and says
+ * what to look out for; nothing about it is stored, and the server checks the same rules whichever was chosen.
+ */
+export interface EmailProvider {
+  key: ProviderKey;
+  name: string;
+  /** One line under the name when choosing. */
+  summary: string;
+  /** The usual server, or empty when it is the customer's own (cPanel, custom). */
+  host: string;
+  hostPlaceholder: string;
+  port: number;
+  security: SmtpSecurity;
+  /** What to know before filling in the form. */
+  help: string;
+}
+
+export const emailProviders: ReadonlyArray<EmailProvider> = [
+  {
+    key: 'hostinger',
+    name: 'Hostinger',
+    summary: 'Email that comes with Hostinger hosting.',
+    host: 'smtp.hostinger.com',
+    hostPlaceholder: 'smtp.hostinger.com',
+    port: 465,
+    security: 'ssltls',
+    help: 'The user name is the full email address of your Hostinger mailbox, and the password is that mailbox’s password.',
+  },
+  {
+    key: 'cpanel',
+    name: 'cPanel',
+    summary: 'A mailbox on a cPanel hosting account.',
+    host: '',
+    hostPlaceholder: 'mail.yourdomain.com',
+    port: 465,
+    security: 'ssltls',
+    help: 'The server is usually mail.yourdomain.com; cPanel shows it under Email Accounts, Connect Devices. The user name is the full email address.',
+  },
+  {
+    key: 'google',
+    name: 'Google Workspace',
+    summary: 'Gmail for your own domain.',
+    host: 'smtp.gmail.com',
+    hostPlaceholder: 'smtp.gmail.com',
+    port: 587,
+    security: 'starttls',
+    help: 'The user name is the full Google Workspace email address. With 2-step verification on, create an app password in your Google account and use it as the password.',
+  },
+  {
+    key: 'microsoft',
+    name: 'Microsoft 365',
+    summary: 'Outlook and Exchange Online mailboxes.',
+    host: 'smtp.office365.com',
+    hostPlaceholder: 'smtp.office365.com',
+    port: 587,
+    security: 'starttls',
+    help: 'The user name is the full Microsoft 365 email address. Your administrator must allow SMTP AUTH for the mailbox, or sign-in will be refused.',
+  },
+  {
+    key: 'custom',
+    name: 'Custom SMTP',
+    summary: 'Any other mail server: enter its details yourself.',
+    host: '',
+    hostPlaceholder: 'smtp.example.com',
+    port: 587,
+    security: 'starttls',
+    help: 'The SMTP details from your email provider.',
+  },
+];
+
+export const customProvider: EmailProvider = emailProviders[emailProviders.length - 1]!;
+
+/** The provider a saved server belongs to, by its name; any server that is not one of the known ones is a custom one. */
+export function providerFor(host: string): EmailProvider {
+  const name = host.trim().toLowerCase();
+  return emailProviders.find((provider) => provider.host !== '' && provider.host === name) ?? customProvider;
+}
+
+/**
+ * The form after another provider is chosen. A provider with a usual server sets server, port and encryption. One without (cPanel,
+ * custom) clears the server only while it is still the previous provider's usual one, so what the person typed is never thrown away.
+ */
+export function applyProvider(draft: HostingDraft, from: EmailProvider, to: EmailProvider): HostingDraft {
+  if (to.host !== '') {
+    return { ...draft, host: to.host, port: String(to.port), security: to.security };
+  }
+  const typedOwn = draft.host.trim() !== '' && draft.host.trim().toLowerCase() !== from.host;
+  return typedOwn ? draft : { ...draft, host: '', port: String(to.port), security: to.security };
+}
+
 export function securityLabel(value: string): string {
   return securityOptions.find((option) => option.value === value)?.label ?? value;
 }

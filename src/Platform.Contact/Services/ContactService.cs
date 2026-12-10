@@ -1,13 +1,13 @@
 using Microsoft.Extensions.Logging;
-using Platform.Email.DTOs;
-using Platform.Email.Interfaces;
-using Platform.Email.Models;
+using Platform.Contact.DTOs;
+using Platform.Contact.Interfaces;
+using Platform.Contact.Models;
 using Platform.Helpers.Constants;
 using Platform.Helpers.Exceptions;
 using Platform.Helpers.Tenancy;
 using Platform.Helpers.Validation;
 
-namespace Platform.Email.Services;
+namespace Platform.Contact.Services;
 
 /// <summary>The rules of the customer lists. Uploading does not depend on any channel being enabled. Only ids and counts are logged.</summary>
 public sealed class ContactService(
@@ -19,7 +19,7 @@ public sealed class ContactService(
     {
         var (agencyId, userId) = await RequireAsync(PermissionKeys.ContactsView, "see contacts", cancellationToken);
         query.Validate().ThrowIfAny();
-        await CampaignAccess.RequireWorkspaceAsync(repository, agencyId, userId, query.WorkspaceId!.Value, cancellationToken);
+        await ContactAccess.RequireWorkspaceAsync(repository, agencyId, userId, query.WorkspaceId!.Value, cancellationToken);
 
         var page = await repository.ListAsync(agencyId, userId, query, cancellationToken);
         var items = page.Items.Select(ToResponse).ToList();
@@ -50,7 +50,7 @@ public sealed class ContactService(
 
         errors.ThrowIfAny();
         var workspace = workspaceId!.Value;
-        await CampaignAccess.RequireWorkspaceAsync(repository, agencyId, userId, workspace, cancellationToken);
+        await ContactAccess.RequireWorkspaceAsync(repository, agencyId, userId, workspace, cancellationToken);
 
         var read = await ContactImport.ReadAsync(file, cancellationToken);
         var added = 0;
@@ -58,7 +58,7 @@ public sealed class ContactService(
         if (read.Rows.Count > 0)
         {
             var counts = await repository.ImportAsync(agencyId, userId, workspace, read.Rows, cancellationToken)
-                         ?? throw CampaignAccess.WorkspaceNotFound();
+                         ?? throw ContactAccess.WorkspaceNotFound();
             (added, updated) = (counts.Added, counts.Updated);
         }
 
@@ -82,7 +82,7 @@ public sealed class ContactService(
         errors.ThrowIfAny();
 
         var workspaceId = request.WorkspaceId!.Value;
-        await CampaignAccess.RequireWorkspaceAsync(repository, agencyId, userId, workspaceId, cancellationToken);
+        await ContactAccess.RequireWorkspaceAsync(repository, agencyId, userId, workspaceId, cancellationToken);
 
         var id = Guid.NewGuid();
         Check(await repository.InsertAsync(agencyId, userId, workspaceId, id, values!, cancellationToken));
@@ -125,7 +125,7 @@ public sealed class ContactService(
     private static ContactValues? Check(SaveContactRequest request, ValidationErrors errors) =>
         ContactRules.Check(
             [
-                request.Uid, request.Name, request.Email, request.Mobile, request.Location, request.ProductName, request.ClientName,
+                request.Name, request.Email, request.Mobile, request.Location, request.ProductName, request.ClientName,
                 request.Status
             ],
             (field, message) => errors.Add(ContactRules.Fields[field].Field, message));
@@ -137,9 +137,9 @@ public sealed class ContactService(
             case ContactWriteResult.Saved:
                 return;
             case ContactWriteResult.WorkspaceNotFound:
-                throw CampaignAccess.WorkspaceNotFound();
-            case ContactWriteResult.UidTaken:
-                throw new ConflictException("There is already a contact with that UID here.", "contact_exists");
+                throw ContactAccess.WorkspaceNotFound();
+            case ContactWriteResult.EmailTaken:
+                throw new ConflictException("There is already a contact with that email address here.", "contact_exists");
             case ContactWriteResult.Changed:
                 throw new ConflictException(
                     "This contact was changed after you opened it. Open it again to see the latest version.", "contact_changed");
@@ -154,9 +154,9 @@ public sealed class ContactService(
     private static NotFoundException NotFound() => new("That contact was not found.", "contact_not_found");
 
     private static ContactResponse ToResponse(ContactRow row) => new(
-        row.Id, row.WorkspaceId, row.Uid, row.FullName, row.Email, row.Mobile, row.Location, row.ProductName, row.ClientName,
+        row.Id, row.WorkspaceId, row.FullName, row.Email, row.Mobile, row.Location, row.ProductName, row.ClientName,
         row.Status, row.CreatedAt, row.UpdatedAt);
 
     private Task<(Guid AgencyId, Guid UserId)> RequireAsync(string permission, string what, CancellationToken cancellationToken) =>
-        CampaignAccess.RequireAsync(tenant, repository, permission, what, cancellationToken);
+        ContactAccess.RequireAsync(tenant, repository, permission, what, cancellationToken);
 }

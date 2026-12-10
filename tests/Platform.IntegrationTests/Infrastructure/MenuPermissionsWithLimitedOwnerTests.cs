@@ -64,8 +64,8 @@ public sealed class MenuPermissionsWithLimitedOwnerTests(PostgresFixture postgre
         Assert.Equal(25, await DbTestSupport.CountAsync(owner, "permissions"));
         Assert.Equal(200, await DbTestSupport.CountAsync(owner, "role_permissions"));
         Assert.Equal(1, await DbTestSupport.CountAsync(owner, "permission_state"));
-        Assert.Equal(14, await DbTestSupport.CountAsync(owner, "menu_pages"));
-        Assert.Equal(14, await DbTestSupport.CountAsync(owner, "menu_items"));
+        Assert.Equal(16, await DbTestSupport.CountAsync(owner, "menu_pages"));
+        Assert.Equal(16, await DbTestSupport.CountAsync(owner, "menu_items"));
         Assert.Equal(0, await DbTestSupport.CountAsync(owner, "menu_pages WHERE NOT default_item_created"));
     }
 
@@ -80,7 +80,7 @@ public sealed class MenuPermissionsWithLimitedOwnerTests(PostgresFixture postgre
 
         Assert.Equal(version, await owner.ExecuteScalarAsync<long>("SELECT version FROM permission_state"));
         Assert.Equal(200, await DbTestSupport.CountAsync(owner, "role_permissions"));
-        Assert.Equal(14, await DbTestSupport.CountAsync(owner, "menu_items"));
+        Assert.Equal(16, await DbTestSupport.CountAsync(owner, "menu_items"));
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public sealed class MenuPermissionsWithLimitedOwnerTests(PostgresFixture postgre
         Assert.Equal(version + 1, await owner.ExecuteScalarAsync<long>("SELECT version FROM permission_state"));
         Assert.False(await owner.ExecuteScalarAsync<bool>(
             "SELECT is_granted FROM role_permissions WHERE business_model = 'agency' AND role = 'marketingmanager' AND permission_key = 'data.write'"));
-        Assert.Equal(12, await DbTestSupport.CountAsync(owner, "menu_items"));
+        Assert.Equal(13, await DbTestSupport.CountAsync(owner, "menu_items"));
     }
 
     [Fact]

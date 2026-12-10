@@ -21,13 +21,14 @@ namespace Platform.IntegrationTests.Api;
 [Trait("Category", "Database")]
 public sealed class CampaignsApiTests(PostgresFixture postgres) : IAsyncLifetime
 {
-    private const string Header = "UID,Customer Name,Customer Email,Mobile Number,Location,Product Name,Client Name,Status\n";
+    private const string Header = "Customer Name,Customer Email,Mobile Number,Location,Product Name,Client Name,Status\n";
 
+    // The last one has a name and no email address: a contact, but nobody's recipient.
     private const string Customers = Header +
-        "u1,Asha,asha@example.com,9876543210,Chennai,Pro,Acme,active\n" +
-        "u2,Bala,bala@example.com,9876543211,Madurai,Basic,Acme,active\n" +
-        "u3,Esha,esha@example.com,9876543212,Salem,Pro,Acme,unsubscribed\n" +
-        "u4,Esha too,esha@example.com,9876543213,Salem,Pro,Acme,active\n";
+        "Asha,asha@example.com,9876543210,Chennai,Pro,Acme,active\n" +
+        "Bala,bala@example.com,9876543211,Madurai,Basic,Acme,active\n" +
+        "Esha,esha@example.com,9876543212,Salem,Pro,Acme,unsubscribed\n" +
+        "Nameonly,,,Salem,,,\n";
 
     private ApiTestHost _host = null!;
 
@@ -111,18 +112,26 @@ public sealed class CampaignsApiTests(PostgresFixture postgres) : IAsyncLifetime
     [Theory]
     [InlineData("company")]
     [InlineData("agency")]
-    public async Task ContactsAreUploadedAndUpdatedByUid_AndAnUnsubscribedOneStaysSo(string model)
+    public async Task ContactsAreUploadedAndUpdatedByEmailOrByNameAndMobile_AndAnUnsubscribedOneStaysSo(string model)
     {
         var (session, workspaceId) = await OrganizationAsync(model);
 
         var first = await UploadAsync(session, workspaceId, Customers);
-        var second = await UploadAsync(session, workspaceId, Header + "u3,Esha,esha@example.com,9876543212,Salem,Pro,Acme,active\n");
+        var second = await UploadAsync(
+            session, workspaceId, Header + "Esha,esha@example.com,,,,,active\nNAMEONLY,,,Erode,,,\n");
         var list = await ApiTestHost.ReadJsonAsync(
-            await _host.GetAsync($"/v1/contacts?workspaceId={workspaceId}&search=u3", session.AccessToken));
+            await _host.GetAsync($"/v1/contacts?workspaceId={workspaceId}&search=esha", session.AccessToken));
+        var nameOnly = await ApiTestHost.ReadJsonAsync(
+            await _host.GetAsync($"/v1/contacts?workspaceId={workspaceId}&search=nameonly", session.AccessToken));
 
         Assert.Equal(4, first.GetProperty("added").GetInt32());
-        Assert.Equal(1, second.GetProperty("updated").GetInt32());
+        Assert.Equal(0, second.GetProperty("added").GetInt32());
+        Assert.Equal(2, second.GetProperty("updated").GetInt32());
         Assert.Equal("unsubscribed", list.GetProperty("items")[0].GetProperty("status").GetString());
+        // An empty cell kept what was stored; a filled one changed it.
+        Assert.Equal("9876543212", list.GetProperty("items")[0].GetProperty("mobile").GetString());
+        Assert.Equal("Erode", nameOnly.GetProperty("items")[0].GetProperty("location").GetString());
+        Assert.Equal("", nameOnly.GetProperty("items")[0].GetProperty("email").GetString());
     }
 
     [Fact]
@@ -181,10 +190,9 @@ public sealed class CampaignsApiTests(PostgresFixture postgres) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await _host.GetAsync($"/v1/campaigns/{id}", session.AccessToken)).StatusCode);
     }
 
-    private static object Person(Guid? workspaceId, string uid = "m1", string name = "Mala", object? expectedUpdatedAt = null) => new
+    private static object Person(Guid? workspaceId, string name = "Mala", object? expectedUpdatedAt = null) => new
     {
         workspaceId,
-        uid,
         name,
         email = "mala@example.com",
         mobile = "9876543299",
@@ -196,20 +204,20 @@ public sealed class CampaignsApiTests(PostgresFixture postgres) : IAsyncLifetime
     };
 
     [Fact]
-    public async Task OneContactIsAddedAndEdited_WithAUidOfItsOwn_ByItsOwnOrganizationOnly()
+    public async Task OneContactIsAddedAndEdited_WithAnEmailOfItsOwn_ByItsOwnOrganizationOnly()
     {
         var (session, workspaceId) = await OrganizationAsync();
         var (other, _) = await OrganizationAsync("agency");
 
         var added = await _host.PostAsync("/v1/contacts", Person(workspaceId), session.AccessToken);
         var again = await _host.PostAsync("/v1/contacts", Person(workspaceId), session.AccessToken);
-        var elsewhere = await _host.PostAsync("/v1/contacts", Person(workspaceId, "m2"), other.AccessToken);
+        var elsewhere = await _host.PostAsync("/v1/contacts", Person(workspaceId, "Other"), other.AccessToken);
         var contact = await ApiTestHost.ReadJsonAsync(added);
         var id = contact.GetProperty("id").GetGuid();
         var loaded = contact.GetProperty("updatedAt").GetString();
-        var edited = await _host.PutAsync($"/v1/contacts/{id}", Person(null, "m1", "Mala R", loaded), session.AccessToken);
-        var stale = await _host.PutAsync($"/v1/contacts/{id}", Person(null, "m1", "Old", loaded), session.AccessToken);
-        var foreign = await _host.PutAsync($"/v1/contacts/{id}", Person(null, "m1", "Theirs", loaded), other.AccessToken);
+        var edited = await _host.PutAsync($"/v1/contacts/{id}", Person(null, "Mala R", loaded), session.AccessToken);
+        var stale = await _host.PutAsync($"/v1/contacts/{id}", Person(null, "Old", loaded), session.AccessToken);
+        var foreign = await _host.PutAsync($"/v1/contacts/{id}", Person(null, "Theirs", loaded), other.AccessToken);
 
         Assert.Equal(HttpStatusCode.Created, added.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
@@ -217,6 +225,23 @@ public sealed class CampaignsApiTests(PostgresFixture postgres) : IAsyncLifetime
         Assert.Equal("Mala R", (await ApiTestHost.ReadJsonAsync(edited)).GetProperty("name").GetString());
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+    }
+
+    [Fact]
+    public async Task AContactNeedsOnlyAName()
+    {
+        var (session, workspaceId) = await OrganizationAsync();
+
+        var first = await _host.PostAsync("/v1/contacts", new { workspaceId, name = "Mala" }, session.AccessToken);
+        var second = await _host.PostAsync("/v1/contacts", new { workspaceId, name = "Mala" }, session.AccessToken);
+        var contact = await ApiTestHost.ReadJsonAsync(first);
+
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        // Without an email address two people may share a name.
+        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        Assert.Equal("active", contact.GetProperty("status").GetString());
+        Assert.Equal("", contact.GetProperty("email").GetString());
+        Assert.Equal(0, (await AddAsync(session, workspaceId)).GetProperty("recipients").GetInt32());
     }
 
     [Fact]
@@ -260,6 +285,98 @@ public sealed class CampaignsApiTests(PostgresFixture postgres) : IAsyncLifetime
         Assert.Equal(0, theirs.GetProperty("items").GetArrayLength());
     }
 
+    /// <summary>A scheduled campaign is edited where it stands (status and time kept); one that was sent never is.</summary>
+    [Fact]
+    public async Task AScheduledCampaignIsEditedInPlace_AndASentOneNever()
+    {
+        var (session, workspaceId) = await OrganizationAsync();
+        await UploadAsync(session, workspaceId, Customers);
+        var id = (await AddAsync(session, workspaceId)).GetProperty("id").GetGuid();
+        var at = DateTimeOffset.UtcNow.AddDays(2);
+        async Task<JsonElement> LoadAsync() => await ApiTestHost.ReadJsonAsync(await _host.GetAsync($"/v1/campaigns/{id}", session.AccessToken));
+
+        await _host.PostAsync(
+            $"/v1/campaigns/{id}/schedule", new { scheduledAt = at, expectedUpdatedAt = (await LoadAsync()).GetProperty("updatedAt").GetString() },
+            session.AccessToken);
+        var scheduled = await LoadAsync();
+        Assert.Equal("scheduled", scheduled.GetProperty("status").GetString());
+
+        var richDoc = new
+        {
+            type = "doc",
+            content = new object[]
+            {
+                new
+                {
+                    type = "paragraph",
+                    attrs = new { textAlign = "center" },
+                    content = new object[]
+                    {
+                        new { type = "text", text = "Hello", marks = new object[] { new { type = "textColor", attrs = new { color = "#b91c1c" } } } }
+                    }
+                },
+                new { type = "emailButton", attrs = new { label = "Shop", href = "https://shop.example.com/a" } }
+            }
+        };
+        var edited = await _host.PutAsync(
+            $"/v1/campaigns/{id}",
+            new
+            {
+                workspaceId,
+                channel = "email",
+                name = "Renamed",
+                subject = "New features",
+                bodyDoc = richDoc,
+                expectedUpdatedAt = scheduled.GetProperty("updatedAt").GetString()
+            },
+            session.AccessToken);
+        Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
+        var after = await LoadAsync();
+        Assert.Equal("scheduled", after.GetProperty("status").GetString());
+        Assert.Equal("Renamed", after.GetProperty("name").GetString());
+        Assert.True((after.GetProperty("scheduledAt").GetDateTimeOffset() - at).Duration() < TimeSpan.FromSeconds(1));
+        Assert.Contains("Shop: https://shop.example.com/a", after.GetProperty("bodyText").GetString());
+
+        // A colour outside the list is refused, whatever the editor offers.
+        var refused = await _host.PutAsync(
+            $"/v1/campaigns/{id}",
+            new
+            {
+                workspaceId,
+                channel = "email",
+                name = "Renamed",
+                subject = "New features",
+                bodyDoc = new
+                {
+                    type = "doc",
+                    content = new object[]
+                    {
+                        new
+                        {
+                            type = "paragraph",
+                            content = new object[]
+                            {
+                                new { type = "text", text = "x", marks = new object[] { new { type = "textColor", attrs = new { color = "red" } } } }
+                            }
+                        }
+                    }
+                },
+                expectedUpdatedAt = after.GetProperty("updatedAt").GetString()
+            },
+            session.AccessToken);
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+
+        await using (var owner = await _host.Database.OpenOwnerAsync())
+        {
+            await owner.ExecuteAsync("UPDATE campaigns SET status = 'sent' WHERE id = @id", new { id });
+        }
+
+        var sent = await LoadAsync();
+        var never = await _host.PutAsync(
+            $"/v1/campaigns/{id}", Body(workspaceId, null, sent.GetProperty("updatedAt").GetString()), session.AccessToken);
+        Assert.Equal(HttpStatusCode.Conflict, never.StatusCode);
+    }
+
     /// <summary>021_email_sending.sql: the claim across organizations, each organization's rows only, and an unsubscribe that stays.</summary>
     [Fact]
     public async Task SendingRecordsAreEachOrganizationsOwn_AndAnUnsubscribeCannotBeRemoved()
@@ -295,6 +412,83 @@ public sealed class CampaignsApiTests(PostgresFixture postgres) : IAsyncLifetime
             .OpenAsync(session.AgencyId, session.UserId, default);
         var refused = await Assert.ThrowsAsync<PostgresException>(() => app.ExecuteAsync("DELETE FROM email_suppressions"));
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, refused.SqlState);
+    }
+
+    /// <summary>023_email_tracking.sql: links and events are each organization's own, and the log reads them.</summary>
+    [Fact]
+    public async Task OpensAndClicksAreInTheLog_OfTheirOwnOrganizationOnly()
+    {
+        var (session, workspaceId) = await OrganizationAsync();
+        var (other, _) = await OrganizationAsync();
+        await UploadAsync(session, workspaceId, Customers);
+        var id = (await AddAsync(session, workspaceId)).GetProperty("id").GetGuid();
+        await using var owner = await _host.Database.OpenOwnerAsync();
+        await owner.ExecuteAsync("UPDATE campaigns SET status = 'scheduled', scheduled_at = now() WHERE id = @id", new { id });
+
+        var repository = new CampaignSendRepository(_host.Factory.Services.CreateScope().ServiceProvider.GetRequiredService<IDbConnectionFactory>());
+        await repository.ClaimAsync(10, 60, default);
+        await repository.PrepareAsync(session.AgencyId, id, default);
+        var delivery = await repository.ClaimDeliveryAsync(session.AgencyId, id, default);
+        Assert.NotNull(delivery);
+        string[] urls = ["https://shop.example.com/a"];
+        var links = await repository.EnsureLinksAsync(session.AgencyId, id, workspaceId, urls, default);
+        Assert.Equal(links, await repository.EnsureLinksAsync(session.AgencyId, id, workspaceId, urls, default));
+        await repository.MarkTrackedAsync(session.AgencyId, delivery.Id, default);
+        await repository.MarkTrackedAsync(session.AgencyId, delivery.Id, default);
+        await repository.MarkSentAsync(session.AgencyId, id, delivery.Id, default);
+
+        await repository.RecordOpenAsync(session.AgencyId, delivery.Id, default);
+        await repository.RecordOpenAsync(other.AgencyId, delivery.Id, default);
+        Assert.Null(await repository.FollowAsync(other.AgencyId, delivery.Id, links[urls[0]], default));
+        Assert.Equal(urls[0], await repository.FollowAsync(session.AgencyId, delivery.Id, links[urls[0]], default));
+
+        var log = await ApiTestHost.ReadJsonAsync(await _host.GetAsync($"/v1/campaigns/{id}/log?activity=opened", session.AccessToken));
+        var summary = log.GetProperty("summary");
+        Assert.Equal((1, 1, 1), (summary.GetProperty("tracked").GetInt32(), summary.GetProperty("opened").GetInt32(), summary.GetProperty("clicked").GetInt32()));
+        var item = Assert.Single(log.GetProperty("items").EnumerateArray());
+        Assert.Equal((1, 1), (item.GetProperty("opens").GetInt32(), item.GetProperty("clicks").GetInt32()));
+        Assert.Equal(1, log.GetProperty("links")[0].GetProperty("clicks").GetInt32());
+        Assert.Equal(HttpStatusCode.NotFound, (await _host.GetAsync($"/v1/campaigns/{id}/log", other.AccessToken)).StatusCode);
+
+        // The list and the single read carry the same counts, so the numbers on the page cannot disagree with the log.
+        var listed = await ApiTestHost.ReadJsonAsync(await _host.GetAsync("/v1/campaigns", session.AccessToken));
+        var send = listed.GetProperty("items").EnumerateArray().Single(c => c.GetProperty("id").GetGuid() == id).GetProperty("send");
+        Assert.Equal((1, 1, 1), (send.GetProperty("tracked").GetInt32(), send.GetProperty("opened").GetInt32(), send.GetProperty("clicked").GetInt32()));
+        var single = (await ApiTestHost.ReadJsonAsync(await _host.GetAsync($"/v1/campaigns/{id}", session.AccessToken))).GetProperty("send");
+        Assert.Equal((1, 1, 1), (single.GetProperty("tracked").GetInt32(), single.GetProperty("opened").GetInt32(), single.GetProperty("clicked").GetInt32()));
+
+        await using var app = await _host.Factory.Services.CreateScope().ServiceProvider.GetRequiredService<IDbConnectionFactory>()
+            .OpenAsync(session.AgencyId, session.UserId, default);
+        var refused = await Assert.ThrowsAsync<PostgresException>(() => app.ExecuteAsync("DELETE FROM campaign_events"));
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, refused.SqlState);
+    }
+
+    [Fact]
+    public async Task ADrawnCampaign_KeepsItsCanvas_UntilItIsSent_AndNoOneElseCanReadIt()
+    {
+        var (session, workspaceId) = await OrganizationAsync();
+        var (other, _) = await OrganizationAsync("agency");
+        var layout = new { layout = new { frame = new { width = 1104, height = 900 }, objects = Array.Empty<object>() } };
+        var created = await AddAsync(session, workspaceId);
+        var id = created.GetProperty("id").GetGuid();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _host.PutAsync($"/v1/campaigns/{id}/layout", layout, session.AccessToken)).StatusCode);
+        var read = await ApiTestHost.ReadJsonAsync(await _host.GetAsync($"/v1/campaigns/{id}/layout", session.AccessToken));
+        Assert.Equal(900, read.GetProperty("layout").GetProperty("frame").GetProperty("height").GetInt32());
+        Assert.Equal(HttpStatusCode.NotFound, (await _host.GetAsync($"/v1/campaigns/{id}/layout", other.AccessToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _host.PutAsync($"/v1/campaigns/{id}/layout", layout, other.AccessToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _host.PutAsync($"/v1/campaigns/{id}/layout", new { layout = new[] { 1 } }, session.AccessToken)).StatusCode);
+
+        // A campaign that went out cannot have its canvas changed; the canvas can still be read.
+        await using (var owner = await _host.Database.OpenOwnerAsync())
+        {
+            await owner.ExecuteAsync("UPDATE campaigns SET status = 'sent' WHERE id = @id", new { id });
+        }
+
+        var sent = await _host.PutAsync($"/v1/campaigns/{id}/layout", layout, session.AccessToken);
+        Assert.Equal(HttpStatusCode.Conflict, sent.StatusCode);
+        Assert.Equal("campaign_not_editable", (await ApiTestHost.ReadJsonAsync(sent)).GetProperty("code").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await _host.GetAsync($"/v1/campaigns/{id}/layout", session.AccessToken)).StatusCode);
     }
 
     [Fact]

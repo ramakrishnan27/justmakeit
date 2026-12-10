@@ -9,9 +9,13 @@ namespace Platform.Email.Repositories;
 /// The sender's SQL. It acts for an organization and no person. Every change of a campaign's status names the status it starts from,
 /// so a campaign somebody stopped is left alone.
 /// </summary>
-public sealed class CampaignSendRepository(IDbConnectionFactory connections) : ICampaignSendRepository, ISuppressionRepository
+public sealed class CampaignSendRepository(IDbConnectionFactory connections)
+    : ICampaignSendRepository, ISuppressionRepository, ITrackingRepository
 {
     private const int MaxText = 400;
+
+    /// <summary>The most opens, and the most clicks, kept for one recipient.</summary>
+    public const int MaxEventsPerDelivery = 100;
 
     public async Task<IReadOnlyList<ClaimedCampaign>> ClaimAsync(int limit, int maxLateMinutes, CancellationToken cancellationToken)
     {
@@ -259,6 +263,90 @@ public sealed class CampaignSendRepository(IDbConnectionFactory connections) : I
             cancellationToken: cancellationToken));
     }
 
+    private sealed class LinkRow
+    {
+        public Guid Id { get; set; }
+        public string Url { get; set; } = string.Empty;
+    }
+
+    public async Task<IReadOnlyDictionary<string, Guid>> EnsureLinksAsync(
+        Guid agencyId, Guid campaignId, Guid workspaceId, IReadOnlyList<string> urls, CancellationToken cancellationToken)
+    {
+        if (urls.Count == 0)
+        {
+            return new Dictionary<string, Guid>();
+        }
+
+        await using var connection = await OpenAsync(agencyId, cancellationToken);
+        var parameters = new { agencyId, campaignId, workspaceId, urls = urls.ToArray() };
+        await connection.ExecuteAsync(new CommandDefinition(
+            """
+            INSERT INTO campaign_links (agency_id, workspace_id, campaign_id, url)
+            SELECT @agencyId, @workspaceId, @campaignId, u FROM unnest(@urls) AS u
+            ON CONFLICT (campaign_id, md5(url)) DO NOTHING
+            """,
+            parameters,
+            cancellationToken: cancellationToken));
+        var rows = await connection.QueryAsync<LinkRow>(new CommandDefinition(
+            "SELECT id, url FROM campaign_links WHERE campaign_id = @campaignId AND agency_id = @agencyId",
+            parameters,
+            cancellationToken: cancellationToken));
+        return rows.ToDictionary(row => row.Url, row => row.Id, StringComparer.Ordinal);
+    }
+
+    public async Task MarkTrackedAsync(Guid agencyId, Guid deliveryId, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(agencyId, cancellationToken);
+        await connection.ExecuteAsync(new CommandDefinition(
+            """
+            INSERT INTO campaign_events (agency_id, delivery_id, kind)
+            SELECT agency_id, id, 'tracked' FROM campaign_deliveries WHERE id = @deliveryId AND agency_id = @agencyId
+            ON CONFLICT (delivery_id, kind) WHERE kind IN ('tracked', 'unsubscribe') DO NOTHING
+            """,
+            new { agencyId, deliveryId },
+            cancellationToken: cancellationToken));
+    }
+
+    public async Task RecordOpenAsync(Guid agencyId, Guid deliveryId, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(agencyId, cancellationToken);
+        await connection.ExecuteAsync(new CommandDefinition(
+            """
+            INSERT INTO campaign_events (agency_id, delivery_id, kind)
+            SELECT d.agency_id, d.id, 'open' FROM campaign_deliveries d
+            WHERE d.id = @deliveryId AND d.agency_id = @agencyId
+              AND (SELECT count(*) FROM campaign_events e WHERE e.delivery_id = d.id AND e.kind = 'open') < @limit
+            """,
+            new { agencyId, deliveryId, limit = MaxEventsPerDelivery },
+            cancellationToken: cancellationToken));
+    }
+
+    public async Task<string?> FollowAsync(Guid agencyId, Guid deliveryId, Guid linkId, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(agencyId, cancellationToken);
+        var parameters = new { agencyId, deliveryId, linkId, limit = MaxEventsPerDelivery };
+        var url = await connection.ExecuteScalarAsync<string?>(new CommandDefinition(
+            "SELECT url FROM campaign_links WHERE id = @linkId AND agency_id = @agencyId",
+            parameters,
+            cancellationToken: cancellationToken));
+        if (url is null)
+        {
+            return null;
+        }
+
+        // The person goes where the link says whether or not the click can still be counted.
+        await connection.ExecuteAsync(new CommandDefinition(
+            """
+            INSERT INTO campaign_events (agency_id, delivery_id, kind, link_id)
+            SELECT d.agency_id, d.id, 'click', @linkId FROM campaign_deliveries d
+            WHERE d.id = @deliveryId AND d.agency_id = @agencyId
+              AND (SELECT count(*) FROM campaign_events e WHERE e.delivery_id = d.id AND e.kind = 'click') < @limit
+            """,
+            parameters,
+            cancellationToken: cancellationToken));
+        return url;
+    }
+
     public async Task<string?> FindAddressAsync(Guid agencyId, Guid deliveryId, CancellationToken cancellationToken)
     {
         await using var connection = await OpenAsync(agencyId, cancellationToken);
@@ -292,6 +380,10 @@ public sealed class CampaignSendRepository(IDbConnectionFactory connections) : I
               FROM campaign_deliveries d
              WHERE d.id = @deliveryId AND d.agency_id = @agencyId AND c.workspace_id = d.workspace_id AND c.email = lower(d.email)
                AND c.status <> 'unsubscribed';
+
+            INSERT INTO campaign_events (agency_id, delivery_id, kind)
+            SELECT agency_id, id, 'unsubscribe' FROM campaign_deliveries WHERE id = @deliveryId AND agency_id = @agencyId
+            ON CONFLICT (delivery_id, kind) WHERE kind IN ('tracked', 'unsubscribe') DO NOTHING;
             """,
             parameters, transaction, cancellationToken: cancellationToken));
         await transaction.CommitAsync(cancellationToken);
