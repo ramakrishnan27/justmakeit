@@ -31,7 +31,7 @@ const subjectField = () => field(/^Subject/);
 const bodyField = () => field('Message');
 const type = (element: HTMLElement, value: string) => fireEvent.change(element, { target: { value } });
 const actions = () => within(screen.getByRole('group', { name: 'Template actions' }));
-const save = () => fireEvent.click(actions().getByRole('button', { name: 'Save' }));
+const save = () => fireEvent.click(actions().getByRole('button', { name: 'Save Template' }));
 const ready = (heading = 'New Email Template') => screen.findByRole('heading', { level: 1, name: heading });
 const preview = () => screen.getByTitle('Email preview') as HTMLIFrameElement;
 
@@ -169,7 +169,7 @@ describe('email templates in the content list', () => {
     fireEvent.click((await openMenu('Email e1')).getByRole('menuitem', { name: 'Duplicate' }));
 
     expect(await screen.findByText('A copy was made.')).toBeTruthy();
-    await ready('Edit Email Template');
+    await ready('Copy of Email e1');
     expect(nameField().value).toBe('Copy of Email e1');
     expect(server.requests).toContain('POST /v1/email/templates/e1/duplicate');
     expect(server.requests).not.toContain(`GET ${location()!.replace('/content-studio/email', '/v1/email/templates')}`);
@@ -233,7 +233,7 @@ describe('writing a new template', () => {
 
     expect(await screen.findByText('Template saved.')).toBeTruthy();
     await waitFor(() => expect(location()).toBe('/content-studio/email/new-1'));
-    await ready('Edit Email Template');
+    await ready('News');
     expect(server.bodies[0]!.body).toMatchObject({ workspaceId: 'w1', name: 'News', subject: 'Hello', previewText: '' });
     expect(server.bodies[0]!.body).not.toHaveProperty('expectedUpdatedAt');
     expect(plainText(server.bodies[0]!.body.bodyDoc as RichDoc)).toBe('The body');
@@ -285,7 +285,7 @@ describe('writing a new template', () => {
     await ready();
     type(subjectField(), 'Half written');
 
-    fireEvent.click(screen.getByRole('link', { name: '← Back to email templates' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Back to email templates' }));
 
     const dialog = within(screen.getByRole('dialog'));
     expect(dialog.getByText('Leave without saving?')).toBeTruthy();
@@ -306,7 +306,7 @@ describe('what one page hands to the next', () => {
 
     save();
 
-    await ready('Edit Email Template');
+    await ready('News');
     expect(await screen.findByText('Template saved.')).toBeTruthy();
     await waitFor(() => expect(handed()).toBe('null'));
     expect(subjectField().value).toBe('Hello');
@@ -317,7 +317,7 @@ describe('what one page hands to the next', () => {
     await ready();
     fill();
     save();
-    await ready('Edit Email Template');
+    await ready('News');
     await screen.findByText('Template saved.');
     Object.assign(server.templates[0]!, { subject: 'Theirs', updatedAt: '2026-11-30T09:00:00.0000000+00:00' });
 
@@ -336,7 +336,7 @@ describe('editing', () => {
 
   it('reads the template and saves against the version it loaded, again and again', async () => {
     const { server } = await open('/content-studio/email/e1', { templates: [existing()] });
-    await ready('Edit Email Template');
+    await ready('Email e1');
     const loaded = server.templates[0]!.updatedAt;
 
     type(subjectField(), 'Better');
@@ -353,7 +353,7 @@ describe('editing', () => {
 
   it('offers to reload when someone else saved in between, and shows what they saved', async () => {
     const { server } = await open('/content-studio/email/e1', { templates: [existing()] });
-    await ready('Edit Email Template');
+    await ready('Email e1');
     Object.assign(server.templates[0]!, { subject: 'Theirs', updatedAt: '2026-11-30T09:00:00.0000000+00:00' });
 
     type(subjectField(), 'Mine');
@@ -367,12 +367,12 @@ describe('editing', () => {
 
   it('is read only for a role that cannot manage, which can still preview', async () => {
     const { server } = await open('/content-studio/email/e1', { templates: [existing()], permissions: viewer });
-    await ready('Edit Email Template');
+    await ready('Email e1');
 
     expect(screen.getByText('Your role can look at this template but not change it.')).toBeTruthy();
     expect(isDisabled(subjectField())).toBe(true);
     expect(isDisabled(bodyField())).toBe(true);
-    expect(isDisabled(actions().getByRole('button', { name: 'Save' }))).toBe(true);
+    expect(isDisabled(actions().getByRole('button', { name: 'Save Template' }))).toBe(true);
     expect(screen.queryByRole('button', { name: 'Copy from a saved template' })).toBeNull();
 
     fireEvent.click(actions().getByRole('button', { name: 'Preview' }));
@@ -382,11 +382,11 @@ describe('editing', () => {
 
   it('is read only while Email is not enabled', async () => {
     await open('/content-studio/email/e1', { templates: [existing()], emailEnabled: false });
-    await ready('Edit Email Template');
+    await ready('Email e1');
 
     expect(screen.getByText(/Email is not enabled for your organization/)).toBeTruthy();
     expect(isDisabled(subjectField())).toBe(true);
-    expect(isDisabled(actions().getByRole('button', { name: 'Save' }))).toBe(true);
+    expect(isDisabled(actions().getByRole('button', { name: 'Save Template' }))).toBe(true);
     expect(isDisabled(actions().getByRole('button', { name: 'Preview' }))).toBe(false);
   });
 
@@ -400,7 +400,7 @@ describe('editing', () => {
 describe('the preview', () => {
   it('is the saved email in a frame that may do nothing at all', async () => {
     const { server } = await open('/content-studio/email/e1', { templates: [emailTemplate('e1')] });
-    await ready('Edit Email Template');
+    await ready('Email e1');
 
     fireEvent.click(actions().getByRole('button', { name: 'Preview' }));
 
@@ -413,7 +413,7 @@ describe('the preview', () => {
 
   it('saves first when something is unsaved', async () => {
     const { server } = await open('/content-studio/email/e1', { templates: [emailTemplate('e1')] });
-    await ready('Edit Email Template');
+    await ready('Email e1');
 
     type(subjectField(), 'Changed');
     fireEvent.click(actions().getByRole('button', { name: 'Preview' }));
@@ -446,7 +446,7 @@ describe('the preview', () => {
 
   it('narrows to a phone and back, and closes', async () => {
     await open('/content-studio/email/e1', { templates: [emailTemplate('e1')] });
-    await ready('Edit Email Template');
+    await ready('Email e1');
     fireEvent.click(actions().getByRole('button', { name: 'Preview' }));
     const dialog = within(screen.getByRole('dialog'));
 
@@ -523,5 +523,38 @@ describe('copying from a saved template', () => {
 
     expect(screen.queryByRole('button', { name: 'Copy from a saved template' })).toBeNull();
     expect(fetchFn.calls.map(requestLine).some((line) => line.includes('/v1/content/'))).toBe(false);
+  });
+});
+
+describe('the top of the editor and its details card', () => {
+  const badge = () => document.querySelector('.composer-state')!.textContent;
+  const card = () => screen.getByRole('heading', { level: 2, name: 'Template Details' }).closest('details') as HTMLDetailsElement;
+
+  it('names the template as it is typed, and says whether it is saved', async () => {
+    await open('/content-studio/email/new');
+    await ready();
+    expect(badge()).toBe('Not saved yet');
+
+    fill('Spring news');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Spring news');
+    save();
+    expect(await screen.findByText('Template saved.')).toBeTruthy();
+    await waitFor(() => expect(badge()).toBe('Saved'));
+
+    type(subjectField(), 'Changed');
+    expect(badge()).toBe('Unsaved changes');
+  });
+
+  it('opens the details again when something in them needs filling in', async () => {
+    await open('/content-studio/email/new');
+    await ready();
+    card().open = false;
+    fireEvent(card(), new Event('toggle'));
+    expect(card().open).toBe(false);
+
+    save();
+
+    expect(await screen.findByText('Name is required.')).toBeTruthy();
+    await waitFor(() => expect(card().open).toBe(true));
   });
 });

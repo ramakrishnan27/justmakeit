@@ -65,7 +65,7 @@ describe('opening the studio', () => {
     const imported = fakeEditor.current.imported[0]!;
     expect(imported.frame.height).toBe(1200);
     expect(imported.objects[1]!.metadata).toEqual({ src: '/v1/site/email-library/images/p1' });
-    expect((screen.getByLabelText('Height') as HTMLInputElement).value).toBe('1200');
+    expect((screen.getByLabelText('Canvas height') as HTMLInputElement).value).toBe('1200');
   });
 
   it('is not changed by opening a design, even though the canvas library reports its own loading', () => {
@@ -114,7 +114,7 @@ describe('opening the studio', () => {
 
     expect(screen.getAllByRole('tab').map((node) => node.textContent)).toEqual(['Templates', 'Elements', 'Text', 'Uploads', 'Background']);
     expect(tab('Elements').getAttribute('aria-selected')).toBe('true');
-    expect(tools().getByRole('heading', { name: 'Elements' })).toBeTruthy();
+    expect(tools().getByRole('heading', { name: 'Shapes & objects' })).toBeTruthy();
 
     for (const name of ['Templates', 'Text', 'Uploads', 'Background']) {
       fireEvent.click(tab(name));
@@ -203,7 +203,7 @@ describe('the Templates tool', () => {
     const imported = fakeEditor.current.imported.at(-1)!;
     expect(imported.frame.height).toBe(STARTERS[1]!.build().frame.height);
     expect(imported.objects.length).toBeGreaterThan(3);
-    expect((screen.getByLabelText('Height') as HTMLInputElement).value).toBe(String(imported.frame.height));
+    expect((screen.getByLabelText('Canvas height') as HTMLInputElement).value).toBe(String(imported.frame.height));
     expect(props.onChange).toHaveBeenCalled();
   });
 
@@ -255,7 +255,7 @@ describe('the top bar', () => {
 
   it('sets the height of the canvas when it is typed and left, within the range', () => {
     open();
-    const height = screen.getByLabelText('Height') as HTMLInputElement;
+    const height = screen.getByLabelText('Canvas height') as HTMLInputElement;
     expect(height.value).toBe(String(DEFAULT_HEIGHT));
 
     fireEvent.change(height, { target: { value: '1800' } });
@@ -275,7 +275,7 @@ describe('the top bar', () => {
 
   it('does nothing about a height that did not change, or is not a number', () => {
     open();
-    const height = screen.getByLabelText('Height') as HTMLInputElement;
+    const height = screen.getByLabelText('Canvas height') as HTMLInputElement;
 
     fireEvent.blur(height);
     fireEvent.change(height, { target: { value: '' } });
@@ -307,10 +307,16 @@ describe('the bar for what is selected', () => {
     fireEvent.click(tab('Elements'));
 
     const editor = fakeEditor.current;
-    const press = (name: string) => fireEvent.click(bar().getByRole('button', { name }));
-    for (const name of ['Duplicate', 'To front', 'Forward', 'Backward', 'To back', 'Left', 'Center', 'Right', 'Top', 'Middle', 'Bottom']) {
-      press(name);
-    }
+    fireEvent.click(bar().getByRole('button', { name: 'Duplicate' }));
+    const toolbar = () => within(screen.getByRole('toolbar', { name: 'Canvas' }));
+    const useMenu = (label: string, names: readonly string[]) => {
+      fireEvent.click(toolbar().getByRole('button', { name: label }));
+      for (const name of names) {
+        fireEvent.click(within(toolbar().getByRole('group', { name: label })).getByRole('button', { name }));
+      }
+    };
+    useMenu('Layers', ['To front', 'Forward', 'Backward', 'To back']);
+    useMenu('Align', ['Left', 'Center', 'Right', 'Top', 'Middle', 'Bottom']);
 
     expect(editor.clone).toHaveBeenCalledTimes(1);
     expect([editor.bringToFront, editor.bringForward, editor.sendBackwards, editor.sendToBack].map((fn) => fn.mock.calls.length)).toEqual([1, 1, 1, 1]);
@@ -523,5 +529,74 @@ describe('the Uploads tool', () => {
 
   it('makes a picture from a data address, never a blob (the page allows data only)', () => {
     expect(TINY_PNG.startsWith('data:image/png;base64,')).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// The toolbar's menus, the zoom and the colours used lately
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+describe('the toolbar over the canvas', () => {
+  const toolbar = () => within(screen.getByRole('toolbar', { name: 'Canvas' }));
+  const menuButton = (name: string) => toolbar().getByRole('button', { name }) as HTMLButtonElement;
+
+  it('keeps layers and alignment off until something is selected', () => {
+    open();
+
+    expect(menuButton('Layers').disabled).toBe(true);
+    expect(menuButton('Align').disabled).toBe(true);
+  });
+
+  it('opens one menu at a time and closes it with Escape or a press outside', () => {
+    open();
+    fireEvent.click(tab('Text'));
+    fireEvent.click(tools().getByRole('button', { name: 'Add body text' }));
+
+    fireEvent.click(menuButton('Layers'));
+    expect(menuButton('Layers').getAttribute('aria-expanded')).toBe('true');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(toolbar().queryByRole('group', { name: 'Layers' })).toBeNull();
+
+    fireEvent.click(menuButton('Align'));
+    fireEvent.mouseDown(document.body);
+    expect(toolbar().queryByRole('group', { name: 'Align' })).toBeNull();
+  });
+
+  it('says how large the canvas is shown', () => {
+    fakeEditor.current.zoomRatio = 0.634;
+    open();
+
+    expect(toolbar().getByText('63%', { exact: false }).textContent).toBe('Zoom 63%');
+  });
+});
+
+describe('the colours used lately', () => {
+  const recent = () => screen.queryByRole('group', { name: 'Recent colours' });
+
+  it('offers none at first, then the ones picked, newest first and each once', () => {
+    open();
+    expect(recent()).toBeNull();
+    const palette = () => within(screen.getByRole('group', { name: 'Colour of the next shape' }));
+
+    fireEvent.click(palette().getByRole('button', { name: '#b91c1c' }));
+    fireEvent.click(palette().getByRole('button', { name: '#1d4ed8' }));
+    fireEvent.click(palette().getByRole('button', { name: '#b91c1c' }));
+
+    expect(within(recent()!).getAllByRole('button').map((node) => node.getAttribute('aria-label'))).toEqual(['Recent colour #b91c1c', 'Recent colour #1d4ed8']);
+  });
+
+  it('remembers no more than six, and uses one again when it is pressed', () => {
+    open();
+    fireEvent.click(tab('Background'));
+    const palette = () => within(screen.getByRole('group', { name: 'Background colour' }));
+    for (const color of ['#374151', '#6b7280', '#b91c1c', '#c2410c', '#f59e0b', '#15803d', '#0f766e']) {
+      fireEvent.click(palette().getByRole('button', { name: color }));
+    }
+    expect(within(recent()!).getAllByRole('button')).toHaveLength(6);
+
+    fireEvent.click(within(recent()!).getByRole('button', { name: 'Recent colour #b91c1c' }));
+
+    expect(fakeEditor.current.background.setBackgroundColor).toHaveBeenLastCalledWith('#b91c1c');
+    expect(within(recent()!).getAllByRole('button')[0]!.getAttribute('aria-label')).toBe('Recent colour #b91c1c');
   });
 });

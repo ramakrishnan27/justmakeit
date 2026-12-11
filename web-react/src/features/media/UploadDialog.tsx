@@ -32,6 +32,7 @@ export function UploadDialog({
   folders,
   defaultFolderId,
   config,
+  initialFiles = [],
   onUploaded,
   onClose,
 }: {
@@ -39,6 +40,8 @@ export function UploadDialog({
   folders: readonly MediaFolder[];
   defaultFolderId: string;
   config: MediaConfig;
+  /** Files already in hand when the dialog opens: the ones dropped on the page. */
+  initialFiles?: readonly File[];
   /** Called once after a batch in which at least one file went through, with the files that did, so the page behind can show them. */
   onUploaded: (uploaded: MediaAsset[]) => void;
   onClose: () => void;
@@ -46,8 +49,10 @@ export function UploadDialog({
   const media = useMediaApi();
   const titleId = useId();
   const input = useRef<HTMLInputElement>(null);
-  const counter = useRef(0);
-  const [entries, setEntries] = useState<Entry[]>([]);
+  const counter = useRef(initialFiles.length);
+  const [entries, setEntries] = useState<Entry[]>(() =>
+    initialFiles.map((file, index) => ({ key: index + 1, file, problem: checkFile(file, config), status: 'ready', error: null })),
+  );
   const [folderId, setFolderId] = useState(defaultFolderId);
   const [tagsText, setTagsText] = useState('');
   const [over, setOver] = useState(false);

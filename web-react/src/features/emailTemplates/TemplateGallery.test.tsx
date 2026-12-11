@@ -83,7 +83,7 @@ describe('choosing where a new email template starts', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Use Welcome' }));
 
-    await screen.findByRole('heading', { level: 1, name: 'New Email Template' });
+    await screen.findByRole('heading', { level: 1, name: 'Welcome' });
     expect(calls.copies).toEqual([{ id: 'd1', body: { workspaceId: 'w1' } }]);
     expect(location()).toBe('/content-studio/email/new?workspace=w1');
     expect((screen.getByRole('textbox', { name: 'Template name' }) as HTMLInputElement).value).toBe('Welcome');
@@ -98,10 +98,10 @@ describe('choosing where a new email template starts', () => {
     const { server } = await open();
     await ready();
     fireEvent.click(screen.getByRole('button', { name: 'Use Sale' }));
-    await screen.findByRole('heading', { level: 1, name: 'New Email Template' });
+    await screen.findByRole('heading', { level: 1, name: 'Sale' });
 
     fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Sale text, edited' } });
-    fireEvent.click(within(screen.getByRole('group', { name: 'Template actions' })).getByRole('button', { name: 'Save' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Template actions' })).getByRole('button', { name: 'Save Template' }));
 
     await waitFor(() => expect(server.bodies.some((entry) => entry.route === 'POST /v1/email/templates')).toBe(true));
     const sent = server.bodies.find((entry) => entry.route === 'POST /v1/email/templates')!.body;
@@ -128,7 +128,7 @@ describe('choosing where a new email template starts', () => {
     expect(await screen.findByRole('heading', { level: 2, name: 'News' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Use News' }));
 
-    await screen.findByRole('heading', { level: 1, name: 'New Email Template' });
+    await screen.findByRole('heading', { level: 1, name: 'Copy of News' });
     expect((screen.getByRole('textbox', { name: 'Template name' }) as HTMLInputElement).value).toBe('Copy of News');
     expect((screen.getByRole('textbox', { name: /^Subject/ }) as HTMLInputElement).value).toBe('The news');
     expect((screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement).value).toBe('News text');
@@ -162,7 +162,7 @@ describe('choosing where a new email template starts', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Ready-made' }));
     fireEvent.click(screen.getByRole('button', { name: 'Use Welcome' }));
-    await screen.findByRole('heading', { level: 1, name: 'New Email Template' });
+    await screen.findByRole('heading', { level: 1, name: 'Welcome' });
 
     expect(calls.copies).toEqual([{ id: 'd1', body: { workspaceId: 'w2' } }]);
     expect(location()).toBe('/content-studio/email/new?workspace=w2');
@@ -179,7 +179,7 @@ describe('choosing where a new email template starts', () => {
 
     expect((screen.getByLabelText('Product') as HTMLSelectElement).value).toBe('w2');
     fireEvent.click(screen.getByRole('button', { name: 'Use Welcome' }));
-    await screen.findByRole('heading', { level: 1, name: 'New Email Template' });
+    await screen.findByRole('heading', { level: 1, name: 'Welcome' });
     expect(calls.copies[0]?.body).toEqual({ workspaceId: 'w2' });
   });
 
@@ -222,7 +222,7 @@ describe('choosing where a new email template starts', () => {
 
     fail = false;
     fireEvent.click(screen.getByRole('button', { name: 'Use Welcome' }));
-    await screen.findByRole('heading', { level: 1, name: 'New Email Template' });
+    await screen.findByRole('heading', { level: 1, name: 'Welcome' });
   });
 
   it('says so when a design was hidden or deleted while the person looked', async () => {
@@ -301,7 +301,7 @@ describe('the editor that a chosen design opens', () => {
     await ready();
 
     fireEvent.click(screen.getByRole('button', { name: 'Use Welcome' }));
-    await screen.findByRole('heading', { level: 1, name: 'New Email Template' });
+    await screen.findByRole('heading', { level: 1, name: 'Welcome' });
 
     const select = screen.getByLabelText('Product') as HTMLSelectElement;
     expect(select.disabled).toBe(true);
@@ -317,7 +317,7 @@ describe('the editor that a chosen design opens', () => {
     await ready();
 
     fireEvent.click(screen.getByRole('button', { name: 'Use Welcome' }));
-    await screen.findByRole('heading', { level: 1, name: 'New Email Template' });
+    await screen.findByRole('heading', { level: 1, name: 'Welcome' });
 
     expect((screen.getByLabelText('Product') as HTMLSelectElement).disabled).toBe(false);
   });

@@ -19,6 +19,8 @@ export class FakeEditor {
   handlers = new Map<string, Set<Handler>>();
   png: string = TINY_PNG;
   imported: Layout[] = [];
+  /** How large the canvas says it is shown. */
+  zoomRatio = 0.5;
 
   add = vi.fn((item: unknown) => {
     const object = { ...(item as LayoutObject) } as LayoutObject & SelectedObject;
@@ -125,5 +127,6 @@ export async function sdkModule() {
     DesignCanvas: () => React.createElement('div', { 'data-testid': 'design-canvas' }),
     useEditor: () => fakeEditor.current as unknown as StudioEditor,
     useActiveObject: () => fakeEditor.current.active,
+    useZoomRatio: () => fakeEditor.current.zoomRatio,
   };
 }

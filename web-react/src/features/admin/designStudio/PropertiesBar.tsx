@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
+import { RecentColoursContext } from './recentColours';
+import { StudioIcon } from './studioIcons';
 import { COLORS, FONTS } from './studioModel';
 import { useActiveObject, type SelectedObject, type StudioEditor } from './sdk';
 
@@ -7,6 +9,18 @@ const SCALE_STEP = 1.1;
 
 /** A swatch of the palette: a round button whose colour the stylesheet draws from the data attribute (the page allows no inline style). */
 export function Swatches({ value, onPick, label }: { value?: string; onPick: (color: string) => void; label: string }) {
+  const { remember } = useContext(RecentColoursContext);
+  const custom = useRef<HTMLInputElement>(null);
+
+  // The colour box reports every colour passed over while it is open; only the one it closes on is remembered, which the browser
+  // says with its own `change` event (React's onChange is the other one).
+  useEffect(() => {
+    const input = custom.current;
+    const chosen = () => remember(input?.value ?? '');
+    input?.addEventListener('change', chosen);
+    return () => input?.removeEventListener('change', chosen);
+  }, [remember]);
+
   return (
     <div className="swatches" role="group" aria-label={label}>
       {COLORS.map((color) => (
@@ -17,20 +31,58 @@ export function Swatches({ value, onPick, label }: { value?: string; onPick: (co
           data-swatch={color}
           aria-label={color}
           aria-pressed={value?.toLowerCase() === color}
-          onClick={() => onPick(color)}
+          onClick={() => {
+            onPick(color);
+            remember(color);
+          }}
         />
       ))}
-      <label className="studio-picker">
+      <label className="studio-picker" title="Custom colour">
         <span className="visually-hidden">Other colour for {label}</span>
-        <input type="color" value={/^#[0-9a-f]{6}$/i.test(value ?? '') ? (value as string) : '#1f7a55'} onChange={(event) => onPick(event.target.value)} />
+        <input ref={custom} type="color" value={/^#[0-9a-f]{6}$/i.test(value ?? '') ? (value as string) : '#1f7a55'} onChange={(event) => onPick(event.target.value)} />
+        <span className="studio-picker-mark" aria-hidden="true">
+          +
+        </span>
       </label>
     </div>
   );
 }
 
+/** The colours picked lately, to use again. Drawn as SVG, whose fill is an attribute (the page allows no inline style). */
+export function RecentColours({ onPick }: { onPick: (color: string) => void }) {
+  const { recent, remember } = useContext(RecentColoursContext);
+  if (recent.length === 0) {
+    return null;
+  }
+  return (
+    <>
+      <h4 className="studio-subtitle">Recent colours</h4>
+      <div className="swatches" role="group" aria-label="Recent colours">
+        {recent.map((color) => (
+          <button
+            key={color}
+            type="button"
+            className="swatch swatch-recent"
+            aria-label={`Recent colour ${color}`}
+            onClick={() => {
+              onPick(color);
+              remember(color);
+            }}
+          >
+            <svg viewBox="0 0 10 10" aria-hidden="true" focusable="false">
+              <circle cx="5" cy="5" r="5" fill={color} />
+            </svg>
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
 /**
- * What can be done to the selected object: layers, alignment to the canvas, nudging, a size step, opacity, colour, and for text its
- * words, font, size, weight and alignment. Nothing here needs a drag. It draws nothing when nothing is selected.
+ * What can be done to the selected object here: duplicate and delete, nudging, a size step, opacity, colour, and for text its words,
+ * font, size, weight and alignment (layers and alignment to the canvas are in the toolbar above). Nothing needs a drag. With nothing
+ * selected it says what selecting does.
  */
 export function PropertiesBar({ editor, touch }: { editor: StudioEditor; touch: () => void }) {
   const selected = useActiveObject<SelectedObject | null>();
@@ -70,20 +122,6 @@ export function PropertiesBar({ editor, touch }: { editor: StudioEditor; touch: 
       <div className="studio-props-row">
         <button className="tool" type="button" onClick={act(() => editor.clone())}>Duplicate</button>
         <button className="tool" type="button" onClick={act(() => editor.delete())}>Delete</button>
-        <span className="studio-sep" aria-hidden="true" />
-        <button className="tool" type="button" onClick={act(() => editor.bringToFront())}>To front</button>
-        <button className="tool" type="button" onClick={act(() => editor.bringForward())}>Forward</button>
-        <button className="tool" type="button" onClick={act(() => editor.sendBackwards())}>Backward</button>
-        <button className="tool" type="button" onClick={act(() => editor.sendToBack())}>To back</button>
-      </div>
-
-      <div className="studio-props-row">
-        <button className="tool" type="button" onClick={act(() => editor.alignLeft())}>Left</button>
-        <button className="tool" type="button" onClick={act(() => editor.alignCenter())}>Center</button>
-        <button className="tool" type="button" onClick={act(() => editor.alignRight())}>Right</button>
-        <button className="tool" type="button" onClick={act(() => editor.alignTop())}>Top</button>
-        <button className="tool" type="button" onClick={act(() => editor.alignMiddle())}>Middle</button>
-        <button className="tool" type="button" onClick={act(() => editor.alignBottom())}>Bottom</button>
         <span className="studio-sep" aria-hidden="true" />
         <button className="tool" type="button" aria-label="Move left" onClick={() => change({ left: (selected.left ?? 0) - NUDGE })}>←</button>
         <button className="tool" type="button" aria-label="Move right" onClick={() => change({ left: (selected.left ?? 0) + NUDGE })}>→</button>
@@ -154,12 +192,14 @@ export function PropertiesBar({ editor, touch }: { editor: StudioEditor; touch: 
           {(['left', 'center', 'right'] as const).map((align) => (
             <button
               key={align}
-              className="tool"
+              className="tool tool-icon"
               type="button"
+              aria-label={`Align ${align}`}
+              title={`Align ${align}`}
               aria-pressed={(selected.textAlign ?? 'left') === align}
               onClick={() => change({ textAlign: align })}
             >
-              {align === 'left' ? 'Align left' : align === 'center' ? 'Align center' : 'Align right'}
+              <StudioIcon name={`text-${align}`} />
             </button>
           ))}
         </div>

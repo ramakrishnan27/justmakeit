@@ -1,15 +1,22 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS } from '@/access/permissions';
 import { jsonResponse, type Handler } from '@/test/helpers';
 import { allMediaPermissions, asset, folder, mediaServer, tag, type MediaServerOptions } from '@/test/media';
 import { renderApp } from '@/test/renderApp';
+import { setWideScreen } from '@/test/viewport';
 
 const heading = (name: string | RegExp) => screen.findByRole('heading', { level: 1, name });
 const location = () => screen.getByTestId('location').textContent;
 const names = () => screen.getAllByRole('button', { name: /^View / }).map((button) => button.getAttribute('aria-label')!.replace(/^View /, ''));
-const side = () => within(screen.getByRole('complementary', { name: 'Folders and tags' }));
-const tabs = () => within(screen.getByRole('navigation', { name: 'Kind of media' }));
+const rail = () => within(screen.getByRole('complementary', { name: 'Library' }));
+const panel = () => within(screen.getByRole('complementary', { name: 'Asset Details' }));
+/** The folders of the rail, and one kind of file there: a folder may be named like a kind ("Videos"). */
+const folders = () => within(rail().getByRole('list', { name: 'Folders' }));
+const foldersLoaded = () => rail().findByRole('list', { name: 'Folders' });
+const kind = (name: RegExp) => rail().getAllByRole('link', { name }).find((link) => !link.closest('[aria-label="Folders"]'))!;
+const bar = () => within(screen.getByRole('group', { name: 'Selected files' }));
+const tagOnCard = () => within(screen.getByRole('list', { name: 'Files' })).getAllByRole('link', { name: '#travel' })[0]!;
 const filesLoaded = () => screen.findByRole('list', { name: 'Files' });
 
 const viewer = [PERMISSIONS.dashboardView, PERMISSIONS.mediaLibraryView];
@@ -31,6 +38,9 @@ const sample = () => [
   asset('a4', { fileName: 'jingle.mp3', mediaType: 'other', mimeType: 'audio/mpeg', sizeBytes: 3_000_000, createdAt: '2026-11-05T09:00:00.0000000+00:00', usageCount: 2 }),
 ];
 
+/** For the details: below 1280 px there is no panel beside the files, so a file opens in a dialog. */
+const narrow = () => setWideScreen(false);
+
 const sampleFolders = [folder('f1000000', 'Social Posts'), folder('f2000000', 'Videos')];
 
 function open(options: MediaServerOptions = {}, path = '/media-library', overrides = {}) {
@@ -50,11 +60,11 @@ describe('the Media Library list', () => {
     await filesLoaded();
     expect(names()).toEqual(['mountains.jpg', 'travel-video.mp4', 'brief.pdf', 'jingle.mp3']);
     expect(screen.getByText(/2\.4 MB · Nov 8, 2026/)).toBeTruthy();
-    expect(tabs().getByRole('link', { name: /All Media\s*\(4\)/ })).toBeTruthy();
-    expect(tabs().getByRole('link', { name: /Images\s*\(1\)/ })).toBeTruthy();
-    expect(tabs().getByRole('link', { name: /Videos\s*\(1\)/ })).toBeTruthy();
-    expect(tabs().getByRole('link', { name: /Documents\s*\(1\)/ })).toBeTruthy();
-    expect(tabs().getByRole('link', { name: /Others\s*\(1\)/ })).toBeTruthy();
+    expect(rail().getByRole('link', { name: /All Media\s*4/ })).toBeTruthy();
+    expect(rail().getByRole('link', { name: /Images\s*1/ })).toBeTruthy();
+    expect(kind(/Videos\s*1/)).toBeTruthy();
+    expect(rail().getByRole('link', { name: /Documents\s*1/ })).toBeTruthy();
+    expect(rail().getByRole('link', { name: /Audio & Others\s*1/ })).toBeTruthy();
     expect(document.title).toBe('Media Library · Platform');
   });
 
@@ -75,12 +85,12 @@ describe('the Media Library list', () => {
     await open();
     await filesLoaded();
 
-    fireEvent.click(tabs().getByRole('link', { name: /Videos/ }));
+    fireEvent.click(kind(/Videos/));
 
     await waitFor(() => expect(location()).toBe('/media-library?type=video'));
     await waitFor(() => expect(names()).toEqual(['travel-video.mp4']));
-    expect(tabs().getByRole('link', { name: /All Media\s*\(4\)/ })).toBeTruthy();
-    expect(tabs().getByRole('link', { name: /Videos/ }).getAttribute('aria-current')).toBe('page');
+    expect(rail().getByRole('link', { name: /All Media\s*4/ })).toBeTruthy();
+    expect(kind(/Videos/).getAttribute('aria-current')).toBe('page');
   });
 
   it('reads the choices from the address, and ignores what the page does not know', async () => {
@@ -91,12 +101,8 @@ describe('the Media Library list', () => {
     expect(names()).toHaveLength(4);
   });
 
-  it('narrows by size and by date through the address, and Reset undoes that but keeps the kind', async () => {
-    await open({}, '/media-library?type=image');
-    await filesLoaded();
-
-    select('Size', 'large');
-    await waitFor(() => expect(location()).toBe('/media-library?type=image&size=large'));
+  it('narrows by a size asked for in the address, and Reset undoes that but keeps the kind', async () => {
+    await open({}, '/media-library?type=image&size=large');
     await screen.findByText('No files match what you chose.');
 
     click('Reset');
@@ -148,24 +154,24 @@ describe('the Media Library list', () => {
     await filesLoaded();
 
     expect(names()).toHaveLength(12);
-    expect(screen.getByText(/1–12 of 30/)).toBeTruthy();
+    expect(screen.getByText(/Showing 12 of 30 assets • Page 1 of 3/)).toBeTruthy();
     click('Next');
 
     await waitFor(() => expect(location()).toBe('/media-library?page=2'));
-    await waitFor(() => expect(screen.getByText(/13–24 of 30/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/Showing 12 of 30 assets • Page 2 of 3/)).toBeTruthy());
     expect(names()[0]).toBe('photo-12.png');
   });
 
-  it('says there are no files yet, and points at Upload Media only for someone who can add one', async () => {
+  it('says there are no files yet, and points at Upload only for someone who can add one', async () => {
     await open({ assets: [], permissions: uploader });
     expect(await screen.findByText('There are no files yet.')).toBeTruthy();
-    expect(screen.getByText(/Use “Upload Media”/)).toBeTruthy();
+    expect(screen.getByText(/Use “Upload”/)).toBeTruthy();
   });
 
   it('says there are no files yet without a hint to a reader', async () => {
     await open({ assets: [], permissions: viewer });
     expect(await screen.findByText('There are no files yet.')).toBeTruthy();
-    expect(screen.queryByText(/Use “Upload Media”/)).toBeNull();
+    expect(screen.queryByText(/Use “Upload”/)).toBeNull();
   });
 
   it('shows an error with Try again, and tries again', async () => {
@@ -189,24 +195,25 @@ describe('folders and tags', () => {
     await open();
     await filesLoaded();
 
-    const panel = side();
-    expect((await panel.findByRole('link', { name: /All Media/ })).textContent).toContain('4');
-    expect(panel.getByRole('link', { name: /Social Posts/ }).textContent).toContain('1');
-    expect(panel.getByRole('link', { name: /Videos/ }).textContent).toContain('1');
-    expect(panel.getByRole('link', { name: /Uncategorized/ }).textContent).toContain('2');
-    expect(panel.getByRole('link', { name: /All Media/ }).getAttribute('aria-current')).toBe('page');
+    await foldersLoaded();
+    expect(rail().getByRole('link', { name: /All Media/ }).textContent).toContain('4');
+    expect(folders().getByRole('link', { name: /Social Posts/ }).textContent).toContain('1');
+    expect(folders().getByRole('link', { name: /Videos/ }).textContent).toContain('1');
+    expect(folders().getByRole('link', { name: /Uncategorized/ }).textContent).toContain('2');
+    expect(rail().getByRole('link', { name: /All Media/ }).getAttribute('aria-current')).toBe('page');
   });
 
   it('opens a folder through the address, and Uncategorized as the files that are in none', async () => {
     const { server } = await open();
     await filesLoaded();
 
-    fireEvent.click(await side().findByRole('link', { name: /Videos/ }));
+    await foldersLoaded();
+    fireEvent.click(folders().getByRole('link', { name: /Videos/ }));
     await waitFor(() => expect(location()).toBe('/media-library?folder=f2000000'));
     await waitFor(() => expect(names()).toEqual(['travel-video.mp4']));
-    expect(side().getByRole('link', { name: /Videos/ }).getAttribute('aria-current')).toBe('page');
+    expect(folders().getByRole('link', { name: /Videos/ }).getAttribute('aria-current')).toBe('page');
 
-    fireEvent.click(side().getByRole('link', { name: /Uncategorized/ }));
+    fireEvent.click(folders().getByRole('link', { name: /Uncategorized/ }));
     await waitFor(() => expect(location()).toBe('/media-library?folder=none'));
     await waitFor(() => expect(names()).toEqual(['brief.pdf', 'jingle.mp3']));
     expect(server.requests.some((line) => line.includes('uncategorized=true'))).toBe(true);
@@ -216,29 +223,32 @@ describe('folders and tags', () => {
     await open();
     await filesLoaded();
 
-    fireEvent.click(await side().findByRole('link', { name: /#travel/ }));
+    fireEvent.click(tagOnCard());
     await waitFor(() => expect(location()).toBe('/media-library?tag=a1000000'));
     await waitFor(() => expect(names()).toEqual(['mountains.jpg', 'travel-video.mp4']));
 
-    fireEvent.click(side().getByRole('link', { name: /#travel/ }));
+    fireEvent.click(tagOnCard());
     await waitFor(() => expect(location()).toBe('/media-library'));
   });
 
-  it('keeps the tag in the filter row, so it can be chosen from a list too', async () => {
+  it('says which tag the files are narrowed by, with Reset, and shows no such line otherwise', async () => {
     await open();
     await filesLoaded();
-    await side().findByRole('link', { name: /#travel/ });
+    expect(screen.queryByRole('group', { name: 'Filter media' })).toBeNull();
 
-    select('Tag', 'a1000000');
+    fireEvent.click(tagOnCard());
+    expect(await screen.findByText('Filtered by #travel')).toBeTruthy();
+    click('Reset');
 
-    await waitFor(() => expect(location()).toBe('/media-library?tag=a1000000'));
+    await waitFor(() => expect(location()).toBe('/media-library'));
+    expect(screen.queryByRole('group', { name: 'Filter media' })).toBeNull();
   });
 
   it('offers the folder buttons only to those who may make and delete folders', async () => {
     await open({ permissions: viewer });
     await filesLoaded();
-    await side().findByRole('link', { name: /Videos/ });
-    expect(screen.queryByRole('button', { name: 'Create folder' })).toBeNull();
+    await foldersLoaded();
+    expect(screen.queryByRole('button', { name: 'New Folder' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Delete folder/ })).toBeNull();
   });
 
@@ -246,13 +256,13 @@ describe('folders and tags', () => {
     const { server } = await open({ permissions: uploader });
     await filesLoaded();
 
-    click('Create Folder');
+    click('New Folder');
     fireEvent.change(screen.getByLabelText('Folder name'), { target: { value: '  Blog Images ' } });
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Create folder' }));
 
     expect(await screen.findByText('Created the folder “Blog Images”.')).toBeTruthy();
     expect(server.bodies.find((entry) => entry.route === 'POST /v1/media/folders')?.body).toEqual({ workspaceId: 'b1000000', name: 'Blog Images' });
-    expect(await side().findByRole('link', { name: /Blog Images/ })).toBeTruthy();
+    expect(await rail().findByRole('link', { name: /Blog Images/ })).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -260,7 +270,7 @@ describe('folders and tags', () => {
     await open({ permissions: uploader });
     await filesLoaded();
 
-    click('Create Folder');
+    click('New Folder');
     fireEvent.change(screen.getByLabelText('Folder name'), { target: { value: 'videos' } });
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Create folder' }));
 
@@ -272,7 +282,7 @@ describe('folders and tags', () => {
     const { server } = await open({ permissions: uploader });
     await filesLoaded();
 
-    click('Create Folder');
+    click('New Folder');
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Create folder' }));
 
     expect((await screen.findByRole('alert')).textContent).toBe('A folder name is 1 to 100 characters.');
@@ -292,7 +302,7 @@ describe('folders and tags', () => {
     expect(server.requests).toContain('DELETE /v1/media/folders/f2000000');
     await waitFor(() => expect(location()).toBe('/media-library'));
     await waitFor(() => expect(names()).toHaveLength(4));
-    expect(screen.queryByRole('link', { name: /Videos\s*1/ })).toBeNull();
+    expect(folders().queryByRole('link', { name: /Videos/ })).toBeNull();
   });
 });
 
@@ -301,10 +311,10 @@ describe('what a person may do', () => {
     await open({ permissions: viewer });
     await filesLoaded();
 
-    expect(screen.queryByRole('button', { name: 'Upload Media' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Create Folder' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Upload' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New Folder' })).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Move' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Move to' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
 
     menuOf('mountains.jpg');
@@ -316,9 +326,9 @@ describe('what a person may do', () => {
     await open({ permissions: uploader });
     await filesLoaded();
 
-    expect(screen.getByRole('button', { name: 'Upload Media' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Move' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeTruthy();
+    expect(bar().getByRole('button', { name: 'Move to' })).toBeTruthy();
+    expect(bar().getByRole('button', { name: 'Copy' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
 
     menuOf('mountains.jpg');
@@ -354,7 +364,7 @@ describe('what a person may do', () => {
     await open({ permissions: uploader });
     await filesLoaded();
 
-    click('Upload Media');
+    click('More ways to add media');
     const menu = screen.getByRole('menu', { name: 'Ways to add media' });
     expect((within(menu).getByRole('menuitem', { name: /Upload Files/ }) as HTMLButtonElement).disabled).toBe(false);
     for (const name of ['Upload from URL', 'Generate with AI', 'Record Video']) {
@@ -367,6 +377,7 @@ describe('what a person may do', () => {
 
 describe('looking at one file', () => {
   it('opens the details with what is known about the file, and a link to download it', async () => {
+    narrow();
     await open({ permissions: viewer });
     await filesLoaded();
 
@@ -375,7 +386,7 @@ describe('looking at one file', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('heading', { name: 'mountains.jpg' })).toBeTruthy();
     expect(within(dialog).getByAltText('mountains.jpg').getAttribute('src')).toBe('/v1/media/assets/a1/file');
-    const details = within(dialog).getByText('Kind').closest('dl')!;
+    const details = within(dialog).getByText('Type').closest('dl')!;
     expect(details.textContent).toContain('Image');
     expect(details.textContent).toContain('2.4 MB');
     expect(details.textContent).toContain('4000 × 3000');
@@ -392,6 +403,7 @@ describe('looking at one file', () => {
   });
 
   it('plays a video and a sound in the browser, and offers a document as a download', async () => {
+    narrow();
     await open({ permissions: viewer });
     await filesLoaded();
 
@@ -408,6 +420,7 @@ describe('looking at one file', () => {
   });
 
   it('says how many places use a file, and does not offer to delete it', async () => {
+    narrow();
     await open({ permissions: allMediaPermissions });
     await filesLoaded();
 
@@ -425,22 +438,22 @@ describe('selecting files and changing them', () => {
   it('counts what is ticked, ticks the whole page, and starts again on another page', async () => {
     await open({ permissions: allMediaPermissions });
     await filesLoaded();
-    expect(screen.getByText('0 selected')).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Move' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('0 items selected')).toBeTruthy();
+    expect((bar().getByRole('button', { name: 'Move to' }) as HTMLButtonElement).disabled).toBe(true);
 
     tick('mountains.jpg');
     tick('brief.pdf');
-    expect(screen.getByText('2 selected')).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Move' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByText('2 items selected')).toBeTruthy();
+    expect((bar().getByRole('button', { name: 'Move to' }) as HTMLButtonElement).disabled).toBe(false);
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select all files on this page' }));
-    expect(screen.getByText('4 selected')).toBeTruthy();
+    expect(screen.getByText('4 items selected')).toBeTruthy();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select all files on this page' }));
-    expect(screen.getByText('0 selected')).toBeTruthy();
+    expect(screen.getByText('0 items selected')).toBeTruthy();
 
     tick('mountains.jpg');
-    fireEvent.click(tabs().getByRole('link', { name: /Videos/ }));
-    await waitFor(() => expect(screen.getByText('0 selected')).toBeTruthy());
+    fireEvent.click(kind(/Videos/));
+    await waitFor(() => expect(screen.getByText('0 items selected')).toBeTruthy());
   });
 
   it('moves the ticked files to a folder', async () => {
@@ -449,7 +462,7 @@ describe('selecting files and changing them', () => {
 
     tick('brief.pdf');
     tick('jingle.mp3');
-    click('Move');
+    fireEvent.click(bar().getByRole('button', { name: 'Move to' }));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByRole('heading', { name: 'Move 2 files' })).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('radio', { name: 'Videos' }));
@@ -457,7 +470,7 @@ describe('selecting files and changing them', () => {
 
     expect(await screen.findByText('Moved 2 files to Videos.')).toBeTruthy();
     expect(server.bodies.find((entry) => entry.route === 'POST /v1/media/assets/organize')?.body).toEqual({ assetIds: ['a3', 'a4'], folderId: 'f2000000', mode: 'move' });
-    await waitFor(() => expect(screen.getByText('0 selected')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('0 items selected')).toBeTruthy());
     expect(server.assets.find((entry) => entry.id === 'a3')?.folderIds).toEqual(['f2000000']);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -552,7 +565,7 @@ describe('selecting files and changing them', () => {
 
     tick('brief.pdf');
     tick('jingle.mp3');   // in use: the server refuses it
-    click('Delete');
+    fireEvent.click(bar().getByRole('button', { name: 'Delete' }));
     expect(within(screen.getByRole('dialog')).getByRole('heading', { name: 'Delete 2 files?' })).toBeTruthy();
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
 
@@ -565,6 +578,7 @@ describe('selecting files and changing them', () => {
   });
 
   it('deletes from the details of a file too', async () => {
+    narrow();
     const { server } = await open({ permissions: allMediaPermissions });
     await filesLoaded();
 
@@ -577,6 +591,112 @@ describe('selecting files and changing them', () => {
   });
 });
 
+describe('the details beside the files', () => {
+  it('shows the first file until another is opened, with what is known and what can be done', async () => {
+    await open({ permissions: allMediaPermissions });
+    await filesLoaded();
+
+    expect(panel().getByAltText('mountains.jpg').getAttribute('src')).toBe('/v1/media/assets/a1/file');
+    await waitFor(() => expect(panel().getByText('Location').parentElement!.textContent).toContain('Social Posts'));
+    expect((panel().getByRole('button', { name: /Share/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(panel().getByRole('link', { name: /Download/ }).getAttribute('href')).toBe('/v1/media/assets/a1/file?download=true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'View jingle.mp3' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(panel().getByText('Used in').parentElement!.textContent).toContain('2 places');
+    expect(panel().queryByRole('button', { name: 'Delete' })).toBeNull();
+  });
+
+  it('says how long a video lasts and how large its picture is, once the browser has read it', async () => {
+    await open({ permissions: viewer });
+    await filesLoaded();
+    fireEvent.click(screen.getByRole('button', { name: 'View travel-video.mp4' }));
+    const video = document.querySelector('.media-panel video') as HTMLVideoElement;
+    expect(panel().queryByText('Duration')).toBeNull();
+
+    Object.defineProperties(video, { duration: { value: 8 }, videoWidth: { value: 1920 }, videoHeight: { value: 1080 } });
+    fireEvent.loadedMetadata(video);
+
+    expect(panel().getByText('Duration').parentElement!.textContent).toContain('0:08');
+    expect(panel().getByText('Resolution').parentElement!.textContent).toContain('1920 × 1080');
+  });
+
+  it('can be closed and brought back, and gives a reader no Move or Delete', async () => {
+    await open({ permissions: viewer });
+    await filesLoaded();
+    expect(panel().queryByRole('button', { name: 'Move' })).toBeNull();
+    expect(panel().queryByRole('button', { name: 'Delete' })).toBeNull();
+
+    click('Close details');
+    expect(screen.queryByRole('complementary', { name: 'Asset Details' })).toBeNull();
+    click('Details');
+    expect(screen.getByRole('complementary', { name: 'Asset Details' })).toBeTruthy();
+  });
+
+  it('moves and deletes the file it shows', async () => {
+    const { server } = await open({ permissions: allMediaPermissions });
+    await filesLoaded();
+
+    fireEvent.click(screen.getByRole('button', { name: 'View brief.pdf' }));
+    fireEvent.click(panel().getByRole('button', { name: 'Move' }));
+    expect(within(screen.getByRole('dialog')).getByRole('heading', { name: 'Move 1 file' })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+
+    fireEvent.click(panel().getByRole('button', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+
+    expect(await screen.findByText('Deleted 1 file.')).toBeTruthy();
+    expect(server.requests).toContain('DELETE /v1/media/assets/a3');
+  });
+});
+
+describe('the rest of the layout', () => {
+  it('says how many files there are, and jumps to the search with Ctrl K', async () => {
+    await open();
+    await filesLoaded();
+
+    expect(screen.getByText('4 items')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search media' }));
+  });
+
+  it('opens the upload with the files that were dropped at the end of the grid', async () => {
+    await open({ permissions: uploader });
+    await filesLoaded();
+    const tile = screen.getByRole('button', { name: /Drag & drop files here/ });
+
+    fireEvent.drop(tile, { dataTransfer: { files: [new File(['x'], 'dropped.png', { type: 'image/png' })] } });
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('list', { name: 'Files to upload' }).textContent).toContain('dropped.png');
+    expect(within(dialog).getByRole('button', { name: 'Upload 1 file' })).toBeTruthy();
+  });
+
+  it('has no drop box for someone who cannot add files', async () => {
+    await open({ permissions: viewer });
+    await filesLoaded();
+
+    expect(screen.queryByRole('button', { name: /Drag & drop files here/ })).toBeNull();
+  });
+
+  it('downloads each ticked file', async () => {
+    const clicked: string[] = [];
+    const spy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push(this.getAttribute('href')!);
+    });
+    await open({ permissions: uploader });
+    await filesLoaded();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select mountains.jpg' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select brief.pdf' }));
+    fireEvent.click(bar().getByRole('button', { name: 'Download' }));
+
+    expect(clicked).toEqual(['/v1/media/assets/a1/file?download=true', '/v1/media/assets/a3/file?download=true']);
+    spy.mockRestore();
+  });
+});
+
 describe('uploading', () => {
   const png = (name = 'photo.png', size = 100) => new File([new Uint8Array(size)], name, { type: 'image/png' });
   const input = () => screen.getByLabelText('Choose files to upload') as HTMLInputElement;
@@ -584,8 +704,7 @@ describe('uploading', () => {
   const openDialog = async (options: MediaServerOptions = {}, path = '/media-library', overrides: Record<string, Handler> = {}) => {
     const view = await open({ permissions: uploader, ...options }, path, overrides);
     await filesLoaded();
-    click('Upload Media');
-    fireEvent.click(screen.getByRole('menuitem', { name: /Upload Files/ }));
+    click('Upload');
     return { ...view, dialog: () => screen.getByRole('dialog') };
   };
   const submit = () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Upload (\d+|1) files?$/ }));
@@ -607,7 +726,7 @@ describe('uploading', () => {
     expect(within(dialog()).getAllByText('Uploaded')).toHaveLength(2);
     click('Done');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() => expect(side().getByRole('link', { name: /Videos/ }).textContent).toContain('3'));
+    await waitFor(() => expect(folders().getByRole('link', { name: /Videos/ }).textContent).toContain('3'));
   });
 
   it('sends no folder when none is chosen', async () => {

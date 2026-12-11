@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { siteLibraryPreviewUrl, type SiteLibraryTemplate } from '@/api/emailLibrary';
 import { ApiError } from '@/api/client';
-import { Icon } from '@/components/icons/Icon';
+import { EditorHeader } from '@/components/layout/EditorHeader';
+import { CollapsibleCard } from '@/components/ui/CollapsibleCard';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ErrorNotice, Loading } from '@/components/ui/Notice';
-import { PageTitle } from '@/components/ui/PageTitle';
 import { useLeaveGuard } from '@/features/content/useLeaveGuard';
 import { PreviewDialog } from '@/features/emailTemplates/PreviewDialog';
 import { DesignStudio } from './designStudio/DesignStudio';
@@ -251,18 +251,24 @@ function LibraryEditor({
 
   return (
     <div className="studio-wide editor-page">
-      <header className="studio-header">
-        <span className="studio-mark" aria-hidden="true">
-          <Icon name="mail" />
-        </span>
-        <div className="studio-heading">
-          <PageTitle documentTitle={heading}>{heading}</PageTitle>
-          <p className="muted">Members start a new email template from a copy of this design.</p>
-        </div>
-        <Link className="button" to="/admin/email-templates">
-          ← Back to email templates
-        </Link>
-      </header>
+      <EditorHeader
+        back={{ to: '/admin/email-templates', label: 'Email templates' }}
+        title={draft.name.trim() || heading}
+        documentTitle={heading}
+        state={template === null ? 'new' : dirty ? 'dirty' : 'saved'}
+        actionsLabel="Design actions"
+        fixedActions
+        actions={
+          <>
+            <button className="button" type="button" disabled={busy} onClick={() => void preview()}>
+              Preview
+            </button>
+            <button className="button button-primary" type="button" disabled={busy} onClick={() => void save()}>
+              {busy ? 'Saving…' : 'Save Template'}
+            </button>
+          </>
+        }
+      />
 
       <div aria-live="polite">
         {notice ? (
@@ -285,74 +291,65 @@ function LibraryEditor({
         ) : null}
       </div>
 
-      <fieldset className="editor-fields" disabled={busy}>
-        <legend className="visually-hidden">The design</legend>
-        <section className="panel" aria-labelledby="design-panel">
-          <h2 id="design-panel">Details</h2>
+      <div className="composer composer-canvas">
+        <fieldset className="editor-fields composer-details" disabled={busy}>
+          <legend className="visually-hidden">The design</legend>
+          <CollapsibleCard title="Template Details" titleId="design-panel" reveal={fields.name || fields.description ? fields : null}>
+            <div className="field">
+              <label htmlFor="design-name">Name</label>
+              <input
+                id="design-name"
+                type="text"
+                maxLength={libraryLimits.name}
+                placeholder="What members see on the card"
+                value={draft.name}
+                aria-describedby={described('name')}
+                onChange={(event) => update({ name: event.target.value })}
+              />
+              {fieldError('name')}
+            </div>
 
-          <div className="design-meta">
-          <div className="field">
-            <label htmlFor="design-name">Name</label>
-            <input
-              id="design-name"
-              type="text"
-              maxLength={libraryLimits.name}
-              placeholder="What members see on the card"
-              value={draft.name}
-              aria-describedby={described('name')}
-              onChange={(event) => update({ name: event.target.value })}
-            />
-            {fieldError('name')}
-          </div>
+            <div className="field">
+              <label htmlFor="design-description">
+                What it is for <span className="muted">(Optional)</span>
+              </label>
+              <input
+                id="design-description"
+                type="text"
+                maxLength={libraryLimits.description}
+                placeholder="For example: a welcome email for new customers"
+                value={draft.description}
+                aria-describedby={described('description')}
+                onChange={(event) => update({ description: event.target.value })}
+              />
+              <span className="email-count muted small" aria-hidden="true">
+                {draft.description.length} / {libraryLimits.description}
+              </span>
+              {fieldError('description')}
+            </div>
 
-          <div className="field">
-            <label htmlFor="design-description">
-              What it is for <span className="muted">(Optional)</span>
-            </label>
-            <input
-              id="design-description"
-              type="text"
-              maxLength={libraryLimits.description}
-              placeholder="For example: a welcome email for new customers"
-              value={draft.description}
-              aria-describedby={described('description')}
-              onChange={(event) => update({ description: event.target.value })}
-            />
-            <span className="email-count muted small" aria-hidden="true">
-              {draft.description.length} / {libraryLimits.description}
-            </span>
-            {fieldError('description')}
-          </div>
-          </div>
+            {template === null ? (
+              <label className="check">
+                <input type="checkbox" checked={published} onChange={(event) => setPublished(event.target.checked)} />
+                Show it to members as soon as it is saved
+              </label>
+            ) : null}
 
-          {template === null ? (
-            <label className="check">
-              <input type="checkbox" checked={published} onChange={(event) => setPublished(event.target.checked)} />
-              Show it to members as soon as it is saved
-            </label>
-          ) : null}
+            {template !== null && layout === null ? (
+              <p className="muted small">
+                This design was written with the text editor, so the canvas opens empty. Drawing something and saving replaces its text with the drawing.
+              </p>
+            ) : null}
+          </CollapsibleCard>
+        </fieldset>
 
-          {template !== null && layout === null ? (
-            <p className="muted small">
-              This design was written with the text editor, so the canvas opens empty. Drawing something and saving replaces its text with the drawing.
-            </p>
-          ) : null}
-        </section>
-      </fieldset>
-
-      <h3 id="design-canvas-label" className="email-body-label">
-        Design
-      </h3>
-      <DesignStudio layout={layout} pictureUrl={images.urlFor ?? ((id) => id)} uploadPicture={images.upload} onEditor={onEditor} onChange={onCanvasChange} />
-      {fieldError('bodyDoc')}
-
-      <div className="action-bar" role="group" aria-label="Design actions">
-        <button className="button button-primary" type="button" disabled={busy} onClick={() => void save()}>
-          {busy ? 'Saving…' : 'Save'}
-        </button>
-        <button className="button" type="button" disabled={busy} onClick={() => void preview()}>
-          Preview
-        </button>
+        <div className="composer-main">
+          <h3 id="design-canvas-label" className="visually-hidden">
+            Design
+          </h3>
+          <DesignStudio layout={layout} pictureUrl={images.urlFor ?? ((id) => id)} uploadPicture={images.upload} onEditor={onEditor} onChange={onCanvasChange} />
+          {fieldError('bodyDoc')}
+        </div>
       </div>
 
       {previewing && template ? <PreviewDialog src={siteLibraryPreviewUrl(template.id)} subject={saved.name} onClose={() => setPreviewing(false)} /> : null}

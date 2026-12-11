@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import type { MediaAsset, MediaFolder, OrganizeMode } from '@/api/media';
+import { mediaFileUrl, type MediaAsset, type MediaFolder, type OrganizeMode } from '@/api/media';
 import { useCan } from '@/access/hooks';
 import { PERMISSIONS } from '@/access/permissions';
-import { Icon } from '@/components/icons/Icon';
 import { UiIcon } from '@/components/icons/UiIcon';
+import { useMediaQuery } from '@/components/layout/useMediaQuery';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ErrorNotice, Loading } from '@/components/ui/Notice';
 import { PageTitle } from '@/components/ui/PageTitle';
-import { Pager } from '@/components/ui/Pager';
 import { countLabel } from '@/lib/format';
 import { messageForMediaError, messageForMediaLoadError } from '@/lib/messages';
 import { workspaceWords } from '@/lib/roles';
@@ -17,20 +16,20 @@ import { useMember } from '@/session/SessionContext';
 import { useWorkspaces } from '@/features/workspaces/useWorkspaces';
 import type { AssetAction } from './AssetMenu';
 import { AssetDialog } from './AssetDialog';
+import { AssetPanel } from './AssetPanel';
 import { CreateFolderDialog } from './CreateFolderDialog';
-import { FolderPanel } from './FolderPanel';
 import { FolderPickerDialog } from './FolderPickerDialog';
 import { useMediaApi, useMediaConfig, useMediaList, useMediaOverview } from './hooks';
+import { LibraryRail } from './LibraryRail';
 import { filtersFromSearch, isNarrowed, noFilters, searchFromFilters, UNCATEGORIZED, type MediaFilters, type MediaView } from './mediaFilters';
 import { MediaFiltersBar } from './MediaFiltersBar';
-import { MediaGrid, MediaRows } from './MediaItems';
-import { MediaTabs } from './MediaTabs';
+import { DropTile, MediaGrid, MediaRows } from './MediaItems';
+import { MediaToolbar } from './MediaToolbar';
 import { SelectionBar } from './SelectionBar';
 import { UploadDialog } from './UploadDialog';
-import { UploadMenu } from './UploadMenu';
 
 type Dialog =
-  | { kind: 'upload' }
+  | { kind: 'upload'; files: File[] }
   | { kind: 'folder' }
   | { kind: 'asset'; asset: MediaAsset }
   | { kind: 'pick'; mode: OrganizeMode; ids: string[] }
@@ -39,9 +38,24 @@ type Dialog =
 
 const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
+/** Wide enough for the details to stand beside the files; narrower, they open in a dialog. The stylesheet asks for the same width. */
+const PANEL_QUERY = '(min-width: 80rem)';
+
+/** One link per file, pressed for the person: the server answers each with a download. */
+function download(assets: readonly MediaAsset[]) {
+  for (const asset of assets) {
+    const link = document.createElement('a');
+    link.href = mediaFileUrl(asset.id, { download: true });
+    link.download = asset.fileName;
+    document.body.append(link);
+    link.click();
+    link.remove();
+  }
+}
+
 /**
- * The Media Library: the files of one workspace as a grid or a list, narrowed by kind, folder, tag, size, date and words, with what can be
- * done to them. Opened only by someone whose access token carries medialibrary.view. Uploading, making folders, moving and copying need
+ * The Media Library: a rail to move around the files of one workspace (folders and kinds), the files as cards or rows narrowed by words
+ * or a tag, and the details of the chosen file beside them. Opened only by someone whose access token carries medialibrary.view. Uploading, making folders, moving and copying need
  * medialibrary.create and deleting needs medialibrary.delete; each button is drawn only for those who hold the permission, and the server
  * checks every request again. The choices are in the address, so a reload and the back button keep them.
  */
@@ -119,7 +133,10 @@ export default function MediaLibraryPage() {
 
   function onAction(action: AssetAction, asset: MediaAsset) {
     setDialogError(null);
-    if (action === 'open') {
+    if (action === 'open' && wide) {
+      setActiveId(asset.id);
+      setPanelOpen(true);
+    } else if (action === 'open') {
       setDialog({ kind: 'asset', asset });
     } else if (action === 'delete') {
       setDialog({ kind: 'delete', assets: [asset] });
@@ -193,10 +210,10 @@ export default function MediaLibraryPage() {
     }
   }
 
-  function openUpload() {
+  function openUpload(files: File[] = []) {
     setNotice(null);
     if (config.state.status === 'ready') {
-      setDialog({ kind: 'upload' });
+      setDialog({ kind: 'upload', files });
     } else {
       setProblem('The upload settings could not be loaded. Reload the page and try again.');
     }
@@ -209,25 +226,39 @@ export default function MediaLibraryPage() {
   };
   const defaultFolder = filters.folder !== '' && filters.folder !== UNCATEGORIZED ? filters.folder : '';
   const view: MediaView = filters.view;
-  const itemProps = { items, selection, selectable: canCreate || canDelete, abilities, onToggle: toggle, onAction };
+
+  // Beside the files on a wide screen: the file that was opened, or the first of the page until one is.
+  const wide = useMediaQuery(PANEL_QUERY);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [panelOpen, setPanelOpen] = useState(true);
+  const active = items.find((asset) => asset.id === activeId) ?? items[0] ?? null;
+  const panelAsset = wide && panelOpen ? active : null;
+  const dropFiles = canCreate ? (files: File[]) => openUpload(files) : undefined;
+
+  const selectable = canCreate || canDelete;
+  const itemProps = { items, filters, selection, selectable, activeId: panelAsset?.id ?? null, abilities, onToggle: toggle, onAction };
 
   return (
     <div className="studio-wide media-page">
-      <header className="studio-header">
-        <span className="studio-mark" aria-hidden="true">
-          <Icon name="image" />
-        </span>
+      <header className="media-header">
         <div className="studio-heading">
           <PageTitle documentTitle="Media Library">Media Library</PageTitle>
           <p className="muted">Manage and organize your images, videos and other media assets.</p>
         </div>
-        {canCreate && workspaceId !== '' ? (
-          <div className="media-actions">
-            <button className="button" type="button" onClick={() => setDialog({ kind: 'folder' })}>
-              <UiIcon name="folderPlus" />
-              Create Folder
-            </button>
-            <UploadMenu onUploadFiles={openUpload} />
+        {workspaces.length > 1 ? (
+          <div className="filter media-workspace">
+            <label htmlFor="media-workspace">{capitalize(words.one)}</label>
+            <select
+              id="media-workspace"
+              value={workspaceId}
+              onChange={(event) => setParams(searchFromFilters({ ...noFilters, view: filters.view, workspaceId: event.target.value }))}
+            >
+              {workspaces.map((workspace) => (
+                <option key={workspace.id} value={workspace.id}>
+                  {workspace.name}
+                </option>
+              ))}
+            </select>
           </div>
         ) : null}
       </header>
@@ -265,72 +296,64 @@ export default function MediaLibraryPage() {
       ) : null}
 
       {workspaceId !== '' ? (
-        <>
-          {workspaces.length > 1 ? (
-            <div className="filter media-workspace">
-              <label htmlFor="media-workspace">{capitalize(words.one)}</label>
-              <select
-                id="media-workspace"
-                value={workspaceId}
-                onChange={(event) => setParams(searchFromFilters({ ...noFilters, view: filters.view, workspaceId: event.target.value }))}
-              >
-                {workspaces.map((workspace) => (
-                  <option key={workspace.id} value={workspace.id}>
-                    {workspace.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : null}
+        <div className="media-library" data-panel={panelAsset ? 'open' : 'closed'}>
+          <LibraryRail
+            state={overview.state}
+            filters={filters}
+            counts={page?.typeCounts ?? null}
+            canCreate={canCreate}
+            canDelete={canDelete}
+            onUpload={() => openUpload()}
+            onCreateFolder={() => setDialog({ kind: 'folder' })}
+            onDeleteFolder={(folder) => {
+              setDialogError(null);
+              setDialog({ kind: 'deleteFolder', folder });
+            }}
+            onRetry={overview.reload}
+          />
 
-          <MediaTabs filters={filters} counts={page?.typeCounts ?? null} />
-
-          <MediaFiltersBar filters={filters} search={search} onSearch={setSearch} onChange={(partial) => change(partial)} onReset={resetFilters} tags={tags} />
-
-          <div className="media-layout">
-            <FolderPanel
-              state={overview.state}
-              filters={filters}
-              canCreate={canCreate}
-              canDelete={canDelete}
-              onCreateFolder={() => setDialog({ kind: 'folder' })}
-              onDeleteFolder={(folder) => {
-                setDialogError(null);
-                setDialog({ kind: 'deleteFolder', folder });
-              }}
-              onRetry={overview.reload}
+          <section className="media-main" aria-label="Media">
+            <MediaToolbar
+              search={search}
+              onSearch={setSearch}
+              total={page?.totalCount ?? null}
+              view={view}
+              sort={filters.sort}
+              onView={(next) => change({ view: next }, true)}
+              onSort={(sort) => change({ sort, page: 1 })}
+              onShowDetails={wide && !panelOpen && active !== null ? () => setPanelOpen(true) : undefined}
             />
 
-            <section className="media-main" aria-label="Files">
+            <MediaFiltersBar filters={filters} onReset={resetFilters} tags={tags} />
+
+            {selectable ? (
               <SelectionBar
-                selectable={canCreate || canDelete}
                 count={selected.length}
                 total={items.length}
                 canCreate={canCreate}
                 canDelete={canDelete}
                 busy={busy}
-                view={view}
-                sort={filters.sort}
                 onToggleAll={toggleAll}
                 onMove={() => setDialog({ kind: 'pick', mode: 'move', ids: selected.map((asset) => asset.id) })}
                 onCopy={() => setDialog({ kind: 'pick', mode: 'copy', ids: selected.map((asset) => asset.id) })}
+                onDownload={() => download(selected)}
                 onDelete={() => setDialog({ kind: 'delete', assets: selected })}
-                onView={(next) => change({ view: next }, true)}
-                onSort={(sort) => change({ sort, page: 1 })}
               />
+            ) : null}
 
-              <div aria-live="polite" aria-busy={list.state.status === 'loading'}>
-                {list.state.status === 'error' ? (
-                  <ErrorNotice message={messageForMediaLoadError(list.state.error)}>
-                    <button className="button" type="button" onClick={list.reload}>
-                      Try again
-                    </button>
-                  </ErrorNotice>
-                ) : null}
+            <div aria-live="polite" aria-busy={list.state.status === 'loading'}>
+              {list.state.status === 'error' ? (
+                <ErrorNotice message={messageForMediaLoadError(list.state.error)}>
+                  <button className="button" type="button" onClick={list.reload}>
+                    Try again
+                  </button>
+                </ErrorNotice>
+              ) : null}
 
-                {list.state.status === 'loading' && !page ? <Loading text="Loading files…" /> : null}
+              {list.state.status === 'loading' && !page ? <Loading text="Loading files…" /> : null}
 
-                {page && items.length === 0 && list.state.status !== 'error' ? (
+              {page && items.length === 0 && list.state.status !== 'error' ? (
+                <div className="media-empty">
                   <div className="notice content-empty">
                     {narrowed || filters.type !== '' || filters.folder !== '' ? (
                       <>
@@ -344,29 +367,49 @@ export default function MediaLibraryPage() {
                     ) : (
                       <>
                         <p>There are no files yet.</p>
-                        {canCreate ? <p className="muted">Use “Upload Media” to add your first file.</p> : null}
+                        {canCreate ? <p className="muted">Use “Upload” to add your first file.</p> : null}
                       </>
                     )}
                   </div>
-                ) : null}
+                  {dropFiles ? <DropTile onFiles={dropFiles} /> : null}
+                </div>
+              ) : null}
 
-                {page && items.length > 0 && list.state.status !== 'error' ? (
-                  <div className={`media-list${list.state.status === 'loading' ? ' is-refreshing' : ''}`}>
-                    {view === 'grid' ? <MediaGrid {...itemProps} /> : <MediaRows {...itemProps} />}
-                    <Pager
-                      label="Media pages"
-                      page={page.page}
-                      pageSize={page.pageSize}
-                      totalCount={page.totalCount}
-                      totalPages={page.totalPages}
-                      onPage={(next) => change({ page: next })}
-                    />
-                  </div>
-                ) : null}
-              </div>
-            </section>
-          </div>
-        </>
+              {page && items.length > 0 && list.state.status !== 'error' ? (
+                <div className={`media-list${list.state.status === 'loading' ? ' is-refreshing' : ''}`}>
+                  {view === 'grid' ? <MediaGrid {...itemProps} onFiles={dropFiles} /> : <MediaRows {...itemProps} />}
+                  <nav className="media-footer" aria-label="Media pages">
+                    <p>
+                      Showing {items.length} of {countLabel(page.totalCount, 'asset')} • Page {page.page} of {page.totalPages}
+                    </p>
+                    <div className="media-footer-buttons">
+                      <button className="button" type="button" disabled={page.page <= 1} onClick={() => change({ page: page.page - 1 })}>
+                        <UiIcon name="chevronLeft" />
+                        Previous
+                      </button>
+                      <button className="button" type="button" disabled={page.page >= page.totalPages} onClick={() => change({ page: page.page + 1 })}>
+                        Next
+                        <UiIcon name="chevronRight" />
+                      </button>
+                    </div>
+                  </nav>
+                </div>
+              ) : null}
+            </div>
+          </section>
+
+          {panelAsset ? (
+            <AssetPanel
+              asset={panelAsset}
+              folders={folders}
+              canCreate={canCreate}
+              canDelete={canDelete}
+              onMove={() => onAction('move', panelAsset)}
+              onDelete={() => onAction('delete', panelAsset)}
+              onCollapse={() => setPanelOpen(false)}
+            />
+          ) : null}
+        </div>
       ) : null}
 
       {dialog?.kind === 'upload' && config.state.status === 'ready' ? (
@@ -375,6 +418,7 @@ export default function MediaLibraryPage() {
           folders={folders}
           defaultFolderId={defaultFolder}
           config={config.state.data}
+          initialFiles={dialog.files}
           onUploaded={reload}
           onClose={closeDialog}
         />

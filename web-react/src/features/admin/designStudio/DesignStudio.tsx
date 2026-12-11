@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
+import { CollapsibleCard } from '@/components/ui/CollapsibleCard';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { PropertiesBar } from './PropertiesBar';
+import { RecentColoursContext, withRecentColour } from './recentColours';
+import { StudioIcon } from './studioIcons';
 import { BackgroundPanel, ElementsPanel, TemplatesPanel, TextPanel, UploadsPanel } from './StudioPanels';
 import { blankLayout, clampHeight, DEFAULT_HEIGHT, FRAME_WIDTH, hasContent, MAX_HEIGHT, MIN_HEIGHT, withRelativePictureAddresses, type StarterDesign } from './studioModel';
-import { DesignCanvas, EditorProvider, useEditor, type Layout, type StudioEditor } from './sdk';
+import { ToolMenu } from './ToolMenu';
+import { DesignCanvas, EditorProvider, useActiveObject, useEditor, useZoomRatio, type Layout, type SelectedObject, type StudioEditor } from './sdk';
 
 type Tab = 'templates' | 'elements' | 'text' | 'uploads' | 'background';
 
@@ -32,15 +36,21 @@ export interface DesignStudioProps {
 }
 
 /**
- * A canvas to design one picture on, with the tools around it: Templates, Elements, Text, Uploads and Background on the left (a row
- * above the canvas on a phone), and a bar for what is selected. Everything that can be done by dragging on the canvas can also be done
- * with a button (align, nudge, smaller or larger, layers), and text is edited in a field as well as on the canvas. The canvas library
- * draws to a <canvas> and the studio writes no markup from the design.
+ * A canvas to design one picture on, with the tools around it: a toolkit (Templates, Elements, Text, Uploads, Background), a toolbar
+ * over the canvas (undo, zoom, height, layers, alignment) and a bar for what is selected. Everything that can be done by dragging on
+ * the canvas can also be done with a button (align, nudge, smaller or larger, layers), and text is edited in a field as well as on the
+ * canvas. The toolkit and the stage are two siblings, so that a page can put them in different places of its own grid. The canvas
+ * library draws to a <canvas> and the studio writes no markup from the design.
  */
 export function DesignStudio(props: DesignStudioProps) {
+  const [recent, setRecent] = useState<readonly string[]>([]);
+  const remember = useCallback((color: string) => setRecent((current) => withRecentColour(current, color)), []);
+  const colours = useMemo(() => ({ recent, remember }), [recent, remember]);
   return (
     <EditorProvider>
-      <Studio {...props} />
+      <RecentColoursContext.Provider value={colours}>
+        <Studio {...props} />
+      </RecentColoursContext.Provider>
     </EditorProvider>
   );
 }
@@ -53,6 +63,10 @@ function Studio({ layout, pictureUrl, uploadPicture, onEditor, onChange }: Desig
   const [heightText, setHeightText] = useState(String(layout?.frame.height ?? DEFAULT_HEIGHT));
   const [pending, setPending] = useState<StarterDesign | null>(null);
   const quietUntil = useRef(0);
+  const selected = useActiveObject<SelectedObject | null>();
+  const zoom = useZoomRatio();
+  const toolkitTitle = useId();
+  const heightId = useId();
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
@@ -137,51 +151,78 @@ function Studio({ layout, pictureUrl, uploadPicture, onEditor, onChange }: Desig
     </>
   );
 
+  // One button of a popover: does it to the selected object and says that the design changed.
+  const act = (label: string, action: (target: StudioEditor) => void) => (
+    <button
+      className="tool"
+      type="button"
+      onClick={() => {
+        if (editor) {
+          action(editor);
+          touch();
+        }
+      }}
+    >
+      {label}
+    </button>
+  );
+  const nothingSelected = !ready || !selected;
+
   return (
     <div className="design-studio">
-      <div className="studio-rail" role="tablist" aria-label="Design tools" aria-orientation="vertical">
-        {TABS.map((item) => (
-          <button
-            key={item.id}
-            id={`studio-tab-${item.id}`}
-            className="studio-tab"
-            type="button"
-            role="tab"
-            aria-selected={tab === item.id}
-            aria-controls="studio-panel"
-            onClick={() => setTab(item.id)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <CollapsibleCard title="Design Toolkit" titleId={toolkitTitle} className="studio-toolkit">
+        <div className="studio-rail" role="tablist" aria-label="Design tools">
+          {TABS.map((item) => (
+            <button
+              key={item.id}
+              id={`studio-tab-${item.id}`}
+              className="studio-tab"
+              type="button"
+              role="tab"
+              aria-selected={tab === item.id}
+              aria-controls="studio-panel"
+              onClick={() => setTab(item.id)}
+            >
+              <StudioIcon name={item.id} />
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </div>
 
-      <div id="studio-panel" className="studio-panel" role="tabpanel" aria-labelledby={`studio-tab-${tab}`}>
-        {tools}
-      </div>
+        <div id="studio-panel" className="studio-panel" role="tabpanel" aria-labelledby={`studio-tab-${tab}`}>
+          {tools}
+        </div>
+      </CollapsibleCard>
 
       <div className="studio-stage">
-        <div className="studio-topbar rich-toolbar" role="toolbar" aria-label="Canvas">
-          <button className="tool" type="button" disabled={!ready} onClick={() => editor?.undo()}>
-            Undo
-          </button>
-          <button className="tool" type="button" disabled={!ready} onClick={() => editor?.redo()}>
-            Redo
-          </button>
-          <span className="studio-sep" aria-hidden="true" />
-          <button className="tool" type="button" disabled={!ready} onClick={() => editor?.zoomOut()} aria-label="Zoom out">
-            −
-          </button>
-          <button className="tool" type="button" disabled={!ready} onClick={() => editor?.zoomIn()} aria-label="Zoom in">
-            +
-          </button>
-          <button className="tool" type="button" disabled={!ready} onClick={() => editor?.zoom.zoomToFit()}>
-            Fit
-          </button>
-          <span className="studio-sep" aria-hidden="true" />
-          <label className="studio-height">
-            Height
+        <div className="studio-topbar" role="toolbar" aria-label="Canvas">
+          <span className="studio-group">
+            <button className="tool tool-icon" type="button" disabled={!ready} onClick={() => editor?.undo()} aria-label="Undo" title="Undo">
+              <StudioIcon name="undo" />
+            </button>
+            <button className="tool tool-icon" type="button" disabled={!ready} onClick={() => editor?.redo()} aria-label="Redo" title="Redo">
+              <StudioIcon name="redo" />
+            </button>
+          </span>
+          <span className="studio-group">
+            <button className="tool" type="button" disabled={!ready} onClick={() => editor?.zoomOut()} aria-label="Zoom out">
+              −
+            </button>
+            <span className="studio-zoom">
+              <span className="visually-hidden">Zoom </span>
+              {zoom === null ? '–' : `${Math.round(zoom * 100)}%`}
+            </span>
+            <button className="tool" type="button" disabled={!ready} onClick={() => editor?.zoomIn()} aria-label="Zoom in">
+              +
+            </button>
+            <button className="tool" type="button" disabled={!ready} onClick={() => editor?.zoom.zoomToFit()}>
+              Fit
+            </button>
+          </span>
+          <span className="studio-group studio-height">
+            <label htmlFor={heightId}>Canvas height</label>
             <input
+              id={heightId}
               type="number"
               inputMode="numeric"
               min={MIN_HEIGHT}
@@ -198,7 +239,24 @@ function Studio({ layout, pictureUrl, uploadPicture, onEditor, onChange }: Desig
                 }
               }}
             />
-          </label>
+            <span aria-hidden="true">px</span>
+          </span>
+          <span className="studio-group">
+            <ToolMenu label="Layers" icon="layers" disabled={nothingSelected}>
+              {act('To front', (target) => target.bringToFront())}
+              {act('Forward', (target) => target.bringForward())}
+              {act('Backward', (target) => target.sendBackwards())}
+              {act('To back', (target) => target.sendToBack())}
+            </ToolMenu>
+            <ToolMenu label="Align" icon="align" disabled={nothingSelected}>
+              {act('Left', (target) => target.alignLeft())}
+              {act('Center', (target) => target.alignCenter())}
+              {act('Right', (target) => target.alignRight())}
+              {act('Top', (target) => target.alignTop())}
+              {act('Middle', (target) => target.alignMiddle())}
+              {act('Bottom', (target) => target.alignBottom())}
+            </ToolMenu>
+          </span>
         </div>
 
         {editor ? <PropertiesBar editor={editor} touch={touch} /> : null}
@@ -207,7 +265,18 @@ function Studio({ layout, pictureUrl, uploadPicture, onEditor, onChange }: Desig
           <DesignCanvas config={{ clipToFrame: true, scrollLimit: 0 }} />
         </div>
         <p className="muted small studio-hint">
-          Drag to move, use the corners to resize, and double-click text to type. The buttons above do the same without dragging.
+          <span>
+            <StudioIcon name="move" />
+            Drag to move
+          </span>
+          <span>
+            <StudioIcon name="resize" />
+            Use corners to resize
+          </span>
+          <span>
+            <StudioIcon name="type" />
+            Double-click text to type
+          </span>
         </p>
       </div>
 

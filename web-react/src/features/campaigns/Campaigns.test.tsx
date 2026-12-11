@@ -97,7 +97,7 @@ describe('what sending did', () => {
 
   it('says why a campaign failed, with what the mail server said, and lets it be taken back', async () => {
     await open('/campaigns/c1', { campaigns: [campaign('c1', { status: 'failed', send: refused })] });
-    await screen.findByRole('heading', { level: 1, name: 'Email Campaign' });
+    await screen.findByRole('heading', { level: 1, name: 'Campaign c1' });
 
     expect(screen.getByText('The mail server did not accept the username or password.')).toBeTruthy();
     expect(screen.getByText('The mail server said: 535 bad credentials')).toBeTruthy();
@@ -148,7 +148,7 @@ describe('what sending did', () => {
 
     it('is under the counts in the editor too', async () => {
       await open('/campaigns/c1', { campaigns: [campaign('c1', { status: 'sent', send: tracked })] });
-      await screen.findByRole('heading', { level: 1, name: 'Email Campaign' });
+      await screen.findByRole('heading', { level: 1, name: 'Campaign c1' });
 
       expect(screen.getByText('4 sent')).toBeTruthy();
       expect(screen.getByText('Opened 3 of 4 (75%) · Clicked 1 (25%)')).toBeTruthy();
@@ -157,7 +157,7 @@ describe('what sending did', () => {
 
   it('offers nothing to take back once sent', async () => {
     await open('/campaigns/c1', { campaigns: [campaign('c1', { status: 'sent', send: { ...progress, sent: 5, waiting: 0 } })] });
-    await screen.findByRole('heading', { level: 1, name: 'Email Campaign' });
+    await screen.findByRole('heading', { level: 1, name: 'Campaign c1' });
 
     expect(screen.getByText('5 sent')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Back to draft|Stop sending/ })).toBeNull();
@@ -222,7 +222,7 @@ describe('writing a campaign', () => {
     const { server } = await open('/campaigns/c1', {
       campaigns: [campaign('c1', { status: 'scheduled', scheduledAt: '2027-01-05T09:00:00Z' })],
     });
-    await screen.findByRole('heading', { level: 1, name: 'Email Campaign' });
+    await screen.findByRole('heading', { level: 1, name: 'Campaign c1' });
 
     expect(screen.getByLabelText(/Campaign Name/).matches(':disabled')).toBe(false);
     expect(screen.getByRole('button', { name: 'Save Campaign' }).matches(':disabled')).toBe(false);
@@ -240,7 +240,7 @@ describe('writing a campaign', () => {
 
   it.each(['sent', 'sending'] as const)('is read only once %s', async (status) => {
     await open('/campaigns/c1', { campaigns: [campaign('c1', { status, send: { sent: 1, failed: 0, waiting: 0, tracked: 0, opened: 0, clicked: 0, problem: null, detail: null } })] });
-    await screen.findByRole('heading', { level: 1, name: 'Email Campaign' });
+    await screen.findByRole('heading', { level: 1, name: 'Campaign c1' });
 
     expect(screen.getByLabelText(/Campaign Name/).matches(':disabled')).toBe(true);
     expect(screen.getByRole('button', { name: 'Save Campaign' }).matches(':disabled')).toBe(true);

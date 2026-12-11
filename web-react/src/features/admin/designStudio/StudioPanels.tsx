@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent } from 'react';
-import { Swatches } from './PropertiesBar';
+import { RecentColours, Swatches } from './PropertiesBar';
 import {
   pictureFileProblem,
   pictureItem,
@@ -43,7 +43,7 @@ export function ElementsPanel({ editor, touch }: PanelProps) {
   const [color, setColor] = useState('#1f7a55');
   return (
     <section aria-labelledby="studio-elements-title">
-      <h3 id="studio-elements-title" className="studio-title">Elements</h3>
+      <h3 id="studio-elements-title" className="studio-title">Shapes &amp; objects</h3>
       <ul className="studio-shapes">
         {SHAPES.map((shape) => (
           <li key={shape.id}>
@@ -63,7 +63,9 @@ export function ElementsPanel({ editor, touch }: PanelProps) {
           </li>
         ))}
       </ul>
+      <h4 className="studio-subtitle">Swatches &amp; colours</h4>
       <Swatches label="Colour of the next shape" value={color} onPick={setColor} />
+      <RecentColours onPick={setColor} />
     </section>
   );
 }
@@ -91,7 +93,9 @@ export function TextPanel({ editor, touch }: PanelProps) {
           </li>
         ))}
       </ul>
+      <h4 className="studio-subtitle">Swatches &amp; colours</h4>
       <Swatches label="Colour of the next text" value={color} onPick={setColor} />
+      <RecentColours onPick={setColor} />
     </section>
   );
 }
@@ -192,19 +196,17 @@ export function UploadsPanel({
 /** The colour behind everything. */
 export function BackgroundPanel({ editor, touch }: PanelProps) {
   const [color, setColor] = useState('#ffffff');
+  const pick = (next: string) => {
+    setColor(next);
+    editor.background.setBackgroundColor(next);
+    touch();
+  };
   return (
     <section aria-labelledby="studio-background-title">
       <h3 id="studio-background-title" className="studio-title">Background</h3>
       <p className="muted small">The colour of the whole canvas.</p>
-      <Swatches
-        label="Background colour"
-        value={color}
-        onPick={(next) => {
-          setColor(next);
-          editor.background.setBackgroundColor(next);
-          touch();
-        }}
-      />
+      <Swatches label="Background colour" value={color} onPick={pick} />
+      <RecentColours onPick={pick} />
     </section>
   );
 }

@@ -6,10 +6,12 @@ import type { EmailTemplate } from '@/api/emailTemplates';
 import type { Workspace } from '@/api/types';
 import { useCan } from '@/access/hooks';
 import { PERMISSIONS } from '@/access/permissions';
+import { EditorHeader } from '@/components/layout/EditorHeader';
+import { CollapsibleCard } from '@/components/ui/CollapsibleCard';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import type { Layout } from '@/features/admin/designStudio/sdk';
 import { CanvasEmailPanel } from '@/features/emailDesign/CanvasEmailPanel';
-import { EmailModeSwitch } from '@/features/emailDesign/EmailModeSwitch';
+import { CanvasEmailNote, EmailModeSwitch } from '@/features/emailDesign/EmailModeSwitch';
 import { useCanvasEmail } from '@/features/emailDesign/useCanvasEmail';
 import { earliestLocalInput } from '@/features/content/localTime';
 import { RichTextEditor } from '@/features/content/richText/RichTextEditor';
@@ -22,6 +24,7 @@ import {
   campaignDraftProblems,
   campaignDraftsEqual,
   campaignLimits,
+  campaignStatusLabel,
   describeAudience,
   draftFromCampaign,
   everyone,
@@ -37,7 +40,6 @@ import {
 import { countLabel, formatDate } from '@/lib/format';
 import { contentFieldProblems, messageForCampaignError, messageForEmailTemplateLoadError } from '@/lib/messages';
 import { AudiencePanel } from './AudiencePanel';
-import { CampaignHeader } from './CampaignHeader';
 import { TemplatePicker } from './TemplatePicker';
 import { useCampaignsApi, type CampaignHandOver } from './hooks';
 
@@ -307,18 +309,19 @@ export function CampaignEditor({
 
   return (
     <div className="studio-wide editor-page">
-      <CampaignHeader
-        title="Email Campaign"
-        intro="Create and schedule email campaigns for your audience."
-        action={
-          <div className="campaign-header-actions">
-            <Link className="button" to="/campaigns">
-              ← Back to Campaigns
-            </Link>
-            <button className="button button-primary" type="button" disabled={!canSave} onClick={() => void save()}>
-              {busy ? 'Saving…' : 'Save Campaign'}
-            </button>
-          </div>
+      <EditorHeader
+        back={{ to: '/campaigns', label: 'Campaigns' }}
+        context={workspaceName || undefined}
+        title={draft.name.trim() || 'Email Campaign'}
+        documentTitle="Email Campaign"
+        status={campaignStatusLabel(campaign?.status ?? 'draft')}
+        state={campaign === null ? 'new' : dirty && !readOnly ? 'dirty' : 'saved'}
+        center={view === 'compose' ? <EmailModeSwitch design={design} disabled={readOnly} /> : undefined}
+        actionsLabel="Saving the campaign"
+        actions={
+          <button className="button button-primary" type="button" disabled={!canSave} onClick={() => void save()}>
+            {busy ? 'Saving…' : 'Save Campaign'}
+          </button>
         }
       />
 
@@ -399,12 +402,10 @@ export function CampaignEditor({
       ) : null}
 
       {view === 'compose' ? (
-        <div className={canvas ? 'campaign-grid campaign-grid-wide' : 'campaign-grid'}>
-          <fieldset className="editor-fields" disabled={readOnly}>
+        <div className={canvas ? 'composer composer-canvas' : 'composer composer-text'}>
+          <fieldset className="editor-fields composer-details" id="campaign-details" disabled={readOnly}>
             <legend className="visually-hidden">Campaign details</legend>
-            <section className="panel" id="campaign-details" aria-labelledby="campaign-details-title">
-              <h2 id="campaign-details-title">Campaign Details</h2>
-
+            <CollapsibleCard title="Campaign Details" titleId="campaign-details-title" reveal={fields.name || fields.subject ? fields : null}>
               <div className="field">
                 <label htmlFor="campaign-name">Campaign Name *</label>
                 <input
@@ -444,14 +445,24 @@ export function CampaignEditor({
                   <TemplatePicker workspaceId={draft.workspaceId} chosenId={templateId} disabled={readOnly} onPick={(id) => void pickTemplate(id)} />
                 </>
               ) : null}
+            </CollapsibleCard>
+          </fieldset>
 
-              <h3 id="campaign-body-label" className="email-body-label">
-                Email Content
-              </h3>
-              <EmailModeSwitch design={design} disabled={readOnly} />
-              {canvas ? (
+          <fieldset className="editor-fields composer-main" disabled={readOnly}>
+            <legend className="visually-hidden">The message</legend>
+            {canvas ? (
+              <>
+                <h3 id="campaign-body-label" className="visually-hidden">
+                  Email Content
+                </h3>
                 <CanvasEmailPanel design={design} images={images} />
-              ) : (
+                {fieldError('bodyDoc')}
+              </>
+            ) : (
+              <section className="panel" aria-labelledby="campaign-body-label">
+                <h3 id="campaign-body-label" className="email-body-label">
+                  Email Content
+                </h3>
                 <RichTextEditor
                   value={draft.bodyDoc}
                   onChange={(bodyDoc) => update({ bodyDoc })}
@@ -461,12 +472,16 @@ export function CampaignEditor({
                   images={images}
                   placeholder="Write your email…"
                 />
-              )}
-              {fieldError('bodyDoc')}
-            </section>
+                {fieldError('bodyDoc')}
+              </section>
+            )}
           </fieldset>
 
-          <div className="campaign-side">
+          <div className="composer-extra">
+            <CanvasEmailNote design={design} />
+          </div>
+
+          <div className="composer-after">
             <section className="panel" id="campaign-audience" aria-labelledby="campaign-audience-title">
               <h2 id="campaign-audience-title">Select Audience</h2>
               <div className="field">

@@ -56,7 +56,7 @@ async function openTemplate(path: string, options: EmailServerOptions = {}, over
 
 const templateReady = (heading = 'New Email Template') => screen.findByRole('heading', { level: 1, name: heading });
 const templateActions = () => within(screen.getByRole('group', { name: 'Template actions' }));
-const saveTemplate = () => fireEvent.click(templateActions().getByRole('button', { name: 'Save' }));
+const saveTemplate = () => fireEvent.click(templateActions().getByRole('button', { name: 'Save Template' }));
 const writes = (server: { requests: string[] }) => server.requests.filter((line) => /^(POST|PUT)/.test(line));
 
 describe('the choice of two on an email template', () => {
@@ -121,7 +121,7 @@ describe('the choice of two on an email template', () => {
       templates: [emailTemplate('e1')],
       permissions: emailPermissions.filter((key) => key !== PERMISSIONS.emailTemplatesManage),
     });
-    await templateReady('Edit Email Template');
+    await templateReady('Email e1');
 
     expect(mode('Write text').hasAttribute('disabled')).toBe(true);
     expect(mode('Design on canvas').hasAttribute('disabled')).toBe(true);
@@ -171,7 +171,7 @@ describe('drawing an email template', () => {
       templates: [emailTemplate('e1', { bodyDoc: pictureDoc('pic-9', 'Email e1') })],
       layouts: { e1: drawn() },
     });
-    await templateReady('Edit Email Template');
+    await templateReady('Email e1');
 
     expect(await canvasReady()).toBeTruthy();
     expect(pressed('Design on canvas')).toBe('true');
@@ -188,7 +188,7 @@ describe('drawing an email template', () => {
       templates: [emailTemplate('e1', { bodyDoc: pictureDoc('pic-9', 'Email e1') })],
       layouts: { e1: drawn() },
     });
-    await templateReady('Edit Email Template');
+    await templateReady('Email e1');
     await canvasReady();
 
     type('Template name', 'Renamed');
@@ -205,7 +205,7 @@ describe('drawing an email template', () => {
       templates: [emailTemplate('e1', { bodyDoc: pictureDoc('pic-9', 'Email e1') })],
       layouts: { e1: drawn() },
     });
-    await templateReady('Edit Email Template');
+    await templateReady('Email e1');
     await canvasReady();
     await waitFor(() => expect(fakeEditor.current.imported.length).toBeGreaterThan(0));
 
@@ -241,7 +241,7 @@ describe('drawing an email template', () => {
 
   it('lets a saved text template become a drawing, which replaces its text when saved', async () => {
     const { server } = await openTemplate('/content-studio/email/e1', { templates: [emailTemplate('e1')] });
-    await templateReady('Edit Email Template');
+    await templateReady('Email e1');
     expect(pressed('Write text')).toBe('true');
 
     fireEvent.click(mode('Design on canvas'));
@@ -261,7 +261,7 @@ describe('drawing an email template', () => {
       templates: [emailTemplate('e1', { bodyDoc: pictureDoc('pic-9', 'Email e1') })],
       layouts: { e1: drawn() },
     });
-    await templateReady('Edit Email Template');
+    await templateReady('Email e1');
     await canvasReady();
     await waitFor(() => expect(fakeEditor.current.imported.length).toBeGreaterThan(0));
 
@@ -301,7 +301,7 @@ async function openCampaign(path: string, options: Parameters<typeof campaignSer
   return { ...view, server };
 }
 
-const campaignReady = () => screen.findByRole('heading', { level: 1, name: 'Email Campaign' });
+const campaignReady = (name = 'Email Campaign') => screen.findByRole('heading', { level: 1, name });
 const saveCampaign = () => click('Save Campaign');
 const campaignWrites = (server: { requests: string[] }) =>
   server.requests.filter((line) => /^(POST|PUT)/.test(line) && !line.endsWith('/audience/count'));
@@ -327,7 +327,7 @@ describe('the choice of two on a campaign', () => {
     expect(await canvasReady()).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: 'Email Content' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Email t1/ })).toBeNull();
-    expect(document.querySelector('.campaign-grid')!.classList.contains('campaign-grid-wide')).toBe(true);
+    expect(document.querySelector('.composer')!.classList.contains('composer-canvas')).toBe(true);
     // The audience and the schedule are still there, under it.
     expect(screen.getByRole('heading', { name: 'Select Audience' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Schedule Campaign' })).toBeTruthy();
@@ -375,7 +375,7 @@ describe('drawing a campaign', () => {
       campaigns: [campaign('c1', { status: 'scheduled', scheduledAt: '2027-01-05T09:00:00Z', bodyDoc: pictureDoc('pic-9', 'Campaign c1') })],
       campaignLayouts: { c1: drawn() },
     });
-    await campaignReady();
+    await campaignReady('Campaign c1');
 
     expect(await canvasReady()).toBeTruthy();
     expect(mode('Write text').hasAttribute('disabled')).toBe(true);
@@ -395,7 +395,7 @@ describe('drawing a campaign', () => {
       campaigns: [campaign('c1', { status: 'sent', bodyDoc: pictureDoc('pic-9', 'Campaign c1') })],
       campaignLayouts: { c1: drawn() },
     });
-    await campaignReady();
+    await campaignReady('Campaign c1');
 
     expect(mode('Design on canvas').hasAttribute('disabled')).toBe(true);
     expect(screen.getByRole('button', { name: 'Save Campaign' }).hasAttribute('disabled')).toBe(true);
@@ -424,7 +424,7 @@ describe('what a campaign list cannot do without the canvas', () => {
       campaigns: [campaign('c1')],
       permissions: campaignPermissions.filter((key) => key !== PERMISSIONS.campaignsCreate),
     });
-    await campaignReady();
+    await campaignReady('Campaign c1');
 
     expect(mode('Write text').hasAttribute('disabled')).toBe(true);
     expect(mode('Design on canvas').hasAttribute('disabled')).toBe(true);

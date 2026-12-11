@@ -179,7 +179,7 @@ const heading = (name: string | RegExp) => screen.findByRole('heading', { level:
 const cardOf = (name: string) => screen.getByRole('heading', { level: 2, name }).closest('li') as HTMLElement;
 const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const actions = () => within(screen.getByRole('group', { name: 'Design actions' }));
-const save = () => fireEvent.click(actions().getByRole('button', { name: 'Save' }));
+const save = () => fireEvent.click(actions().getByRole('button', { name: 'Save Template' }));
 
 describe('the Email templates page of the Site admin', () => {
   it('lists every design with whether members see it, what it is for and its subject', async () => {
@@ -369,7 +369,7 @@ describe('drawing a new design', () => {
     const layout = library.layouts['new-1']!;
     expect(layout.objects.some((object) => object.type === 'StaticText')).toBe(true);
     expect(await screen.findByText('Design saved.')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1, name: 'Edit design' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Welcome' })).toBeTruthy();
   });
 
   it('puts the canvas it saved back on the screen, from the server, once it is opened at its own address', async () => {
@@ -478,7 +478,7 @@ describe('editing a design', () => {
 
   it('loads the design and its canvas, with the pictures as paths of this site, and shows the details', async () => {
     await open('/admin/email-templates/d1', [full('d1')], {}, { d1: drawn() });
-    await heading('Edit design');
+    await heading('Design d1');
 
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Design d1');
     expect((screen.getByLabelText(/What it is for/) as HTMLInputElement).value).toBe('About d1');
@@ -492,21 +492,21 @@ describe('editing a design', () => {
 
   it('says so when the design was written before the canvas existed', async () => {
     await open('/admin/email-templates/d1', [full('d1')]);
-    await heading('Edit design');
+    await heading('Design d1');
 
     expect(screen.getByText(/written with the text editor, so the canvas opens empty/)).toBeTruthy();
   });
 
   it('has no hide or show switch once it exists: that is done from the list', async () => {
     await open('/admin/email-templates/d1', [full('d1')], {}, { d1: drawn() });
-    await heading('Edit design');
+    await heading('Design d1');
 
     expect(screen.queryByRole('checkbox', { name: /Show it to members/ })).toBeNull();
   });
 
   it('saves a new name alone without drawing the picture again or touching the canvas', async () => {
     const { library } = await open('/admin/email-templates/d1', [full('d1')], {}, { d1: drawn() });
-    await heading('Edit design');
+    await heading('Design d1');
     const before = full('d1').bodyDoc;
 
     typeName('Renamed');
@@ -526,7 +526,7 @@ describe('editing a design', () => {
 
   it('draws a changed canvas again: a new picture, the design with its id, and the canvas', async () => {
     const { library } = await open('/admin/email-templates/d1', [full('d1')], {}, { d1: drawn() });
-    await heading('Edit design');
+    await heading('Design d1');
     await waitFor(() => expect(fakeEditor.current.imported.length).toBeGreaterThan(0));
 
     addBodyText();
@@ -545,7 +545,7 @@ describe('editing a design', () => {
 
   it('is not unsaved any more once it is saved, so leaving is not questioned', async () => {
     await open('/admin/email-templates/d1', [full('d1')], {}, { d1: drawn() });
-    await heading('Edit design');
+    await heading('Design d1');
     addBodyText();
     save();
     await screen.findByText('Design saved.');
@@ -558,7 +558,7 @@ describe('editing a design', () => {
 
   it('offers to reload when somebody saved first, and then shows their version', async () => {
     const { library } = await open('/admin/email-templates/d1', [full('d1')], {}, { d1: drawn() });
-    await heading('Edit design');
+    await heading('Design d1');
     library.designs[0]!.updatedAt = '2026-12-05T10:00:00Z';
     library.designs[0]!.name = 'Changed elsewhere';
 
@@ -582,7 +582,7 @@ describe('editing a design', () => {
         return new Response(null, { status: 204 });
       },
     }, { d1: drawn() });
-    await heading('Edit design');
+    await heading('Design d1');
     await waitFor(() => expect(fakeEditor.current.imported.length).toBeGreaterThan(0));
 
     addBodyText();
@@ -607,7 +607,7 @@ describe('editing a design', () => {
 
   it('previews what is saved at once, and saves a changed design before it previews it', async () => {
     const { library } = await open('/admin/email-templates/d1', [full('d1')], {}, { d1: drawn() });
-    await heading('Edit design');
+    await heading('Design d1');
 
     fireEvent.click(actions().getByRole('button', { name: 'Preview' }));
     expect((await screen.findByTitle('Email preview')).getAttribute('src')).toBe('/v1/site/email-library/d1/preview');
@@ -629,7 +629,7 @@ describe('editing a design', () => {
 
   it('leads back to the list', async () => {
     await open('/admin/email-templates/d1', [full('d1')]);
-    await heading('Edit design');
+    await heading('Design d1');
 
     expect(screen.getByRole('link', { name: /Back to email templates/ }).getAttribute('href')).toBe('/admin/email-templates');
   });

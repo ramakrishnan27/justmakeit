@@ -1,18 +1,18 @@
 import { useCallback, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { ApiError } from '@/api/client';
 import type { Template } from '@/api/content';
 import type { EmailTemplate } from '@/api/emailTemplates';
 import type { Workspace } from '@/api/types';
 import { useCan } from '@/access/hooks';
 import { PERMISSIONS } from '@/access/permissions';
-import { Icon } from '@/components/icons/Icon';
+import { EditorHeader } from '@/components/layout/EditorHeader';
 import type { Layout } from '@/features/admin/designStudio/sdk';
 import { CanvasEmailPanel } from '@/features/emailDesign/CanvasEmailPanel';
-import { EmailModeSwitch } from '@/features/emailDesign/EmailModeSwitch';
+import { CanvasEmailNote, EmailModeSwitch } from '@/features/emailDesign/EmailModeSwitch';
 import { useCanvasEmail } from '@/features/emailDesign/useCanvasEmail';
+import { CollapsibleCard } from '@/components/ui/CollapsibleCard';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { PageTitle } from '@/components/ui/PageTitle';
 import { RichTextEditor } from '@/features/content/richText/RichTextEditor';
 import { countImages } from '@/features/content/richText/emailImages';
 import { useEmailImageSupport } from '@/features/content/richText/useEmailImageSupport';
@@ -218,18 +218,26 @@ export function EmailTemplateEditor({
 
   return (
     <div className="studio-wide editor-page">
-      <header className="studio-header">
-        <span className="studio-mark" aria-hidden="true">
-          <Icon name="mail" />
-        </span>
-        <div className="studio-heading">
-          <PageTitle documentTitle={heading}>{heading}</PageTitle>
-          <p className="muted">Write and preview it now. Sending comes later.</p>
-        </div>
-        <Link className="button" to="/content-studio?type=email_template">
-          ← Back to email templates
-        </Link>
-      </header>
+      <EditorHeader
+        back={{ to: '/content-studio?type=email_template', label: 'Email templates' }}
+        context={workspaces.find((workspace) => workspace.id === draft.workspaceId)?.name}
+        title={draft.name.trim() || heading}
+        documentTitle={heading}
+        state={template === null ? 'new' : dirty && !readOnly ? 'dirty' : 'saved'}
+        center={<EmailModeSwitch design={design} disabled={readOnly} />}
+        actionsLabel="Template actions"
+        fixedActions
+        actions={
+          <>
+            <button className="button" type="button" disabled={busy || (template === null && readOnly)} onClick={() => void preview()}>
+              Preview
+            </button>
+            <button className="button button-primary" type="button" disabled={readOnly || busy} onClick={() => void save()}>
+              {busy ? 'Saving…' : 'Save Template'}
+            </button>
+          </>
+        }
+      />
 
       <div aria-live="polite">
         {notice ? (
@@ -262,12 +270,10 @@ export function EmailTemplateEditor({
         </div>
       ) : null}
 
-      <div className={canvas ? 'email-grid email-grid-wide' : 'email-grid'}>
-        <fieldset className="editor-fields" disabled={readOnly}>
+      <div className={canvas ? 'composer composer-canvas' : 'composer composer-text'}>
+        <fieldset className="editor-fields composer-details" disabled={readOnly}>
           <legend className="visually-hidden">The email</legend>
-          <section className="panel" aria-labelledby="email-panel">
-            <h2 id="email-panel">Email</h2>
-
+          <CollapsibleCard title="Template Details" titleId="email-panel" reveal={fields.workspaceId || fields.name || fields.subject ? fields : null}>
             {workspaces.length > 1 ? (
               <div className="field">
                 <label htmlFor="email-workspace">{workspaceWord.charAt(0).toUpperCase() + workspaceWord.slice(1)}</label>
@@ -309,7 +315,6 @@ export function EmailTemplateEditor({
               <input
                 id="email-subject"
                 type="text"
-                className="title-input"
                 maxLength={emailTemplateLimits.subject}
                 placeholder="Left empty, the template's name is used"
                 value={draft.subject}
@@ -319,15 +324,24 @@ export function EmailTemplateEditor({
               {counter(draft.subject, emailTemplateLimits.subject)}
               {fieldError('subject')}
             </div>
+          </CollapsibleCard>
+        </fieldset>
 
-            <EmailModeSwitch design={design} disabled={readOnly} />
-
-            <h3 id="email-body-label" className="email-body-label">
-              {canvas ? 'Design' : 'Message'}
-            </h3>
-            {canvas ? (
+        <fieldset className="editor-fields composer-main" disabled={readOnly}>
+          <legend className="visually-hidden">The message</legend>
+          {canvas ? (
+            <>
+              <h3 id="email-body-label" className="visually-hidden">
+                Design
+              </h3>
               <CanvasEmailPanel design={design} images={images} />
-            ) : (
+              {fieldError('bodyDoc')}
+            </>
+          ) : (
+            <section className="panel" aria-labelledby="email-body-label">
+              <h3 id="email-body-label" className="email-body-label">
+                Message
+              </h3>
               <RichTextEditor
                 value={draft.bodyDoc}
                 onChange={(bodyDoc) => update({ bodyDoc })}
@@ -337,42 +351,37 @@ export function EmailTemplateEditor({
                 images={images}
                 placeholder="Write your email…"
               />
-            )}
-            {fieldError('bodyDoc')}
-          </section>
+              {fieldError('bodyDoc')}
+            </section>
+          )}
         </fieldset>
 
-        {canvas ? null : (
-        <div className="email-side">
-          {canReadContent && !readOnly ? (
-            <section className="panel" aria-labelledby="email-copy">
-              <h2 id="email-copy">Start from a saved template</h2>
-              <p className="muted small">Copy the title and text of a Content Studio template into this email.</p>
-              <button type="button" className="button" onClick={() => setCopying(true)}>
-                Copy from a saved template
-              </button>
-            </section>
-          ) : null}
+        <div className="composer-extra">
+          {canvas ? (
+            <CanvasEmailNote design={design} />
+          ) : (
+            <>
+              {canReadContent && !readOnly ? (
+                <section className="panel" aria-labelledby="email-copy">
+                  <h2 id="email-copy">Start from a saved template</h2>
+                  <p className="muted small">Copy the title and text of a Content Studio template into this email.</p>
+                  <button type="button" className="button" onClick={() => setCopying(true)}>
+                    Copy from a saved template
+                  </button>
+                </section>
+              ) : null}
 
-          <section className="panel" aria-labelledby="email-inbox">
-            <h2 id="email-inbox">In the inbox</h2>
-            <div className="inbox-sample">
-              <span className="small">{senderName}</span>
-              <span className="inbox-subject">{draft.subject.trim() || <span className="muted">Subject</span>}</span>
-              <span className="muted small inbox-line">{isDocEmpty(draft.bodyDoc) && draft.previewText.trim() === '' ? 'Preview text' : inboxLine}</span>
-            </div>
-          </section>
+              <section className="panel" aria-labelledby="email-inbox">
+                <h2 id="email-inbox">In the inbox</h2>
+                <div className="inbox-sample">
+                  <span className="small">{senderName}</span>
+                  <span className="inbox-subject">{draft.subject.trim() || <span className="muted">Subject</span>}</span>
+                  <span className="muted small inbox-line">{isDocEmpty(draft.bodyDoc) && draft.previewText.trim() === '' ? 'Preview text' : inboxLine}</span>
+                </div>
+              </section>
+            </>
+          )}
         </div>
-        )}
-      </div>
-
-      <div className="action-bar" role="group" aria-label="Template actions">
-        <button className="button button-primary" type="button" disabled={readOnly || busy} onClick={() => void save()}>
-          {busy ? 'Saving…' : 'Save'}
-        </button>
-        <button className="button" type="button" disabled={busy || (template === null && readOnly)} onClick={() => void preview()}>
-          Preview
-        </button>
       </div>
 
       {previewing && template ? <PreviewDialog templateId={template.id} subject={saved.subject} onClose={() => setPreviewing(false)} /> : null}

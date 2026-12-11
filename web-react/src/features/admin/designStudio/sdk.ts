@@ -1,9 +1,15 @@
 // The one place that reaches the canvas library (@nkyo/scenify-sdk, built on fabric.js), so that a test can replace it and the rest of
 // the studio never names it. The library draws to a <canvas>: it makes no markup from text and loads nothing from another address.
 
-import DesignCanvas, { EditorProvider, useActiveObject, useEditor } from '@nkyo/scenify-sdk';
+import DesignCanvas, { EditorProvider, useActiveObject, useEditor, useEditorContext } from '@nkyo/scenify-sdk';
 
 export { DesignCanvas, EditorProvider, useActiveObject, useEditor };
+
+/** How large the canvas is shown (1 is its real size), as the library last set it, or null when it has not said. */
+export function useZoomRatio(): number | null {
+  const context = useEditorContext() as unknown as { zoomRatio?: unknown } | null;
+  return typeof context?.zoomRatio === 'number' && Number.isFinite(context.zoomRatio) ? context.zoomRatio : null;
+}
 
 /**
  * What the studio uses of the library's editor, written down so the pieces that use it are small and a test can stand in for it. The

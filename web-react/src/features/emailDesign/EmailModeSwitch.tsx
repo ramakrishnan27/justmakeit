@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { StudioIcon } from '@/features/admin/designStudio/studioIcons';
 import type { CanvasEmail } from './useCanvasEmail';
 
 /**
@@ -21,22 +22,25 @@ export function EmailModeSwitch({ design, disabled }: { design: CanvasEmail; dis
     }
   }
 
+  const check = (
+    <span className="mode-check" aria-hidden="true">
+      ✓
+    </span>
+  );
+
   return (
     <>
       <div className="tabs mode-switch" role="group" aria-label="How to make this email">
         <button className="tab" type="button" aria-pressed={mode === 'text'} disabled={disabled || design.drawn} onClick={chooseText}
           title={design.drawn ? 'A drawn email stays a drawing. Start a new email to write text.' : undefined}>
+          {mode === 'text' ? check : null}
           Write text
         </button>
         <button className="tab" type="button" aria-pressed={mode === 'canvas'} disabled={disabled} onClick={() => design.setMode('canvas')}>
+          {mode === 'canvas' ? check : null}
           Design on canvas
         </button>
       </div>
-      {mode === 'canvas' && !design.drawn ? (
-        <p className="muted small">
-          A designed email is sent as one picture: its words cannot be selected, and the links in it are not tracked. Saving replaces any text written here.
-        </p>
-      ) : null}
       {asking ? (
         <ConfirmDialog
           title="Drop the drawing?"
@@ -55,5 +59,20 @@ export function EmailModeSwitch({ design, disabled }: { design: CanvasEmail; dis
         </ConfirmDialog>
       ) : null}
     </>
+  );
+}
+
+/** What choosing the canvas costs, said while the drawing is new (a saved drawing has been told). */
+export function CanvasEmailNote({ design }: { design: CanvasEmail }) {
+  if (design.mode !== 'canvas' || design.drawn) {
+    return null;
+  }
+  return (
+    <p className="composer-note small">
+      <StudioIcon name="info" />
+      <span>
+        A designed email is sent as one picture: its words cannot be selected, and the links in it are not tracked. Saving replaces any text written here.
+      </span>
+    </p>
   );
 }

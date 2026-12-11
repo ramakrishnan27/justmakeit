@@ -267,7 +267,7 @@ export function RichTextEditor({
   );
 
   return (
-    <div className="rich-editor">
+    <div className={variant === 'email' ? 'rich-editor rich-editor-email' : 'rich-editor'}>
       <div className="rich-toolbar" role="toolbar" aria-label="Formatting" aria-controls="editor-surface">
         <select
           className="tool-select"
